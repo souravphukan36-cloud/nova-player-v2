@@ -161,7 +161,7 @@ export async function resolveTelegramFilePath(fileId: string, forceRefresh = fal
   return runtimeCache[fileId] || DEFAULT_TELEGRAM_PATH_CACHE[fileId] || null;
 }
 
-export const LIVE_BACKEND_URL = 'https://ais-pre-fbhban2e5wt3mdzpzgznj3-920461303128.asia-southeast1.run.app';
+export const LIVE_BACKEND_URL = 'https://nova-player-1.ai.studio';
 
 export function getApiBaseUrl(): string {
   if (typeof window !== 'undefined' && isRunningInNativeApp()) {
@@ -223,7 +223,7 @@ export function resolveAudioStreamUrl(url: string | undefined): string {
         return `https://api.telegram.org/file/bot${activeToken}/${cachedPath}`;
       }
     }
-    return `/api/telegram/audio?file_id=${encodeURIComponent(fileId)}`;
+    return `${getApiBaseUrl()}/api/telegram/audio?file_id=${encodeURIComponent(fileId)}`;
   }
 
   return url;
@@ -256,9 +256,12 @@ export async function resolveAudioStreamUrlAsync(url: string | undefined): Promi
   const inNative = isRunningInNativeApp();
 
   if (inNative && fileId) {
-    const directPath = await resolveTelegramFilePath(fileId);
-    if (directPath) {
-      return `https://api.telegram.org/file/bot${getActiveTelegramBotToken()}/${directPath}`;
+    const activeToken = getActiveTelegramBotToken();
+    if (activeToken) {
+      const directPath = await resolveTelegramFilePath(fileId);
+      if (directPath) {
+        return `https://api.telegram.org/file/bot${activeToken}/${directPath}`;
+      }
     }
   }
 
@@ -304,12 +307,16 @@ export function resolveImageUrl(url: string | undefined): string {
     }
     const cachedPath = runtimeCache[fileId] || DEFAULT_TELEGRAM_PATH_CACHE[fileId];
     if (isRunningInNativeApp() && cachedPath) {
-      return `https://api.telegram.org/file/bot${getActiveTelegramBotToken()}/${cachedPath}`;
+      const activeToken = getActiveTelegramBotToken();
+      if (activeToken) {
+        return `https://api.telegram.org/file/bot${activeToken}/${cachedPath}`;
+      }
     }
+    const apiBase = getApiBaseUrl();
     if (cachedPath) {
-      return `/api/telegram/image?file_id=${fileId}&path=${encodeURIComponent(cachedPath)}`;
+      return `${apiBase}/api/telegram/image?file_id=${fileId}&path=${encodeURIComponent(cachedPath)}`;
     }
-    return `/api/telegram/image?file_id=${fileId}`;
+    return `${apiBase}/api/telegram/image?file_id=${fileId}`;
   }
 
   if (url.startsWith('http://') || url.startsWith('https://')) {

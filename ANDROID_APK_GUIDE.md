@@ -11,7 +11,7 @@ The fastest way to get an installable `.apk` file directly on your phone:
 1. Open **[PWABuilder.com](https://www.pwabuilder.com)** (Official Microsoft tool for Android APK generation).
 2. Enter your app's live URL:
    ```
-   https://ais-pre-fbhban2e5wt3mdzpzgznj3-920461303128.asia-southeast1.run.app
+   https://nova-player-1.ai.studio
    ```
 3. Click **"Start"** -> **"Package for Stores"** -> **"Android"**.
 4. Click **"Generate APK / Package"**.
