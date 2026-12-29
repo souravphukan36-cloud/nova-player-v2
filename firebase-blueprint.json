@@ -1,0 +1,197 @@
+{
+  "entities": {
+    "Admin": {
+      "title": "Admin",
+      "description": "Authorized NOVA administrator record keyed by Firebase Auth UID.",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 160,
+          "description": "Verified administrator email address."
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 100,
+          "description": "Administrator display name."
+        },
+        "role": {
+          "type": "string",
+          "enum": ["owner", "admin"],
+          "description": "Administrator role."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp when admin access was granted."
+        }
+      },
+      "required": ["email", "role", "createdAt"]
+    },
+    "AccessRequest": {
+      "title": "AccessRequest",
+      "description": "Pending or decided invite request submitted from the private NOVA access gate.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "maxLength": 100,
+          "description": "Requester full name."
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 160,
+          "description": "Requester email address where the approved code will be sent."
+        },
+        "phone": {
+          "type": "string",
+          "maxLength": 30,
+          "description": "Optional phone number for manual verification."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "approved", "rejected"],
+          "description": "Approval workflow status."
+        },
+        "requestedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when request was submitted."
+        },
+        "decidedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when admin approved or rejected the request."
+        },
+        "decidedByEmail": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 160,
+          "description": "Email of the admin who decided the request."
+        },
+        "memberId": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "Linked member document ID once approved."
+        }
+      },
+      "required": ["name", "email", "status", "requestedAt"]
+    },
+    "Member": {
+      "title": "Member",
+      "description": "Approved private member record. Plaintext access codes are never stored in Firestore.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "maxLength": 100,
+          "description": "Member display name."
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 160,
+          "description": "Normalized lowercase member email."
+        },
+        "phone": {
+          "type": "string",
+          "maxLength": 30,
+          "description": "Optional phone number."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "blocked"],
+          "description": "Active members can log in; blocked members are denied."
+        },
+        "codeHash": {
+          "type": "string",
+          "maxLength": 256,
+          "description": "Salted scrypt hash of the member's access code."
+        },
+        "codeSalt": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "Random hex salt used for scrypt hashing."
+        },
+        "codeHint": {
+          "type": "string",
+          "maxLength": 32,
+          "description": "Masked code hint such as NOVA-••••-9K2F."
+        },
+        "codeVersion": {
+          "type": "integer",
+          "description": "Monotonic version incremented on regenerate, reset-device, or block to revoke older sessions."
+        },
+        "boundDeviceId": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "Single bound device UUID for strict 1-device access."
+        },
+        "boundDeviceLabel": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Friendly label of the bound device."
+        },
+        "deviceBoundAt": {
+          "type": "number",
+          "description": "Epoch milliseconds when the device was bound."
+        },
+        "lastLoginAt": {
+          "type": "number",
+          "description": "Epoch milliseconds of last successful login."
+        },
+        "emailStatus": {
+          "type": "string",
+          "enum": ["sent", "failed", "pending", "not_configured"],
+          "description": "Delivery status of the Gmail SMTP email containing the access code."
+        },
+        "emailSentAt": {
+          "type": "number",
+          "description": "Epoch milliseconds when the email was last sent."
+        },
+        "requestId": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "Original accessRequest document ID."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when member was approved."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when member record was last modified."
+        }
+      },
+      "required": ["name", "email", "status", "codeHash", "codeSalt", "codeHint", "codeVersion", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/Admin" },
+      "description": "Admin authorization registry."
+    },
+    "/accessRequests/{requestId}": {
+      "schema": { "$ref": "#/entities/AccessRequest" },
+      "description": "Publicly creatable, admin-only readable access requests."
+    },
+    "/members/{memberId}": {
+      "schema": { "$ref": "#/entities/Member" },
+      "description": "Admin-only private member directory with salted scrypt code hashes."
+    },
+    "/test/connection": {
+      "schema": {
+        "title": "ConnectionCheck",
+        "type": "object",
+        "properties": {
+          "ok": { "type": "boolean" }
+        }
+      },
+      "description": "Non-sensitive health check document."
+    }
+  }
+}

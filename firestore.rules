@@ -1,0 +1,125 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Default deny everything unless explicitly allowed below
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9._-]+$');
+    }
+
+    function isValidEmail(email) {
+      return email is string
+        && email.size() >= 5
+        && email.size() <= 160
+        && email.matches('^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$');
+    }
+
+    function isOptionalString(val, maxLen) {
+      return !(val is string) ? val == null : val.size() <= maxLen;
+    }
+
+    function isAdmin() {
+      return isSignedIn()
+        && request.auth.token.email_verified == true
+        && (
+          request.auth.token.email == 'souravphukan36@gmail.com'
+          || exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+        );
+    }
+
+    function isValidAccessRequestCreate() {
+      let data = request.resource.data;
+      return data.keys().hasOnly(['name', 'email', 'phone', 'status', 'requestedAt'])
+        && data.keys().hasAll(['name', 'email', 'status', 'requestedAt'])
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 100
+        && isValidEmail(data.email)
+        && (!('phone' in data) || (data.phone is string && data.phone.size() <= 30))
+        && data.status == 'pending'
+        && data.requestedAt == request.time;
+    }
+
+    function isValidAccessRequestAdminUpdate() {
+      let data = request.resource.data;
+      let changed = data.diff(resource.data).affectedKeys();
+      return changed.hasOnly(['status', 'decidedAt', 'decidedByEmail', 'memberId'])
+        && data.status in ['pending', 'approved', 'rejected']
+        && (!('decidedAt' in data) || data.decidedAt == request.time)
+        && (!('decidedByEmail' in data) || isValidEmail(data.decidedByEmail))
+        && (!('memberId' in data) || (data.memberId is string && data.memberId.size() <= 128));
+    }
+
+    function isValidMember() {
+      let data = request.resource.data;
+      return data.keys().hasOnly([
+          'name', 'email', 'phone', 'status',
+          'codeHash', 'codeSalt', 'codeHint', 'codeVersion',
+          'boundDeviceId', 'boundDeviceLabel', 'deviceBoundAt',
+          'lastLoginAt', 'emailStatus', 'emailSentAt',
+          'requestId', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasAll([
+          'name', 'email', 'status',
+          'codeHash', 'codeSalt', 'codeHint', 'codeVersion',
+          'createdAt', 'updatedAt'
+        ])
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 100
+        && isValidEmail(data.email)
+        && (!('phone' in data) || (data.phone is string && data.phone.size() <= 30))
+        && data.status in ['active', 'blocked']
+        && data.codeHash is string && data.codeHash.size() >= 16 && data.codeHash.size() <= 256
+        && data.codeSalt is string && data.codeSalt.size() >= 8 && data.codeSalt.size() <= 128
+        && data.codeHint is string && data.codeHint.size() >= 4 && data.codeHint.size() <= 32
+        && data.codeVersion is int && data.codeVersion >= 1
+        && (!('boundDeviceId' in data) || isOptionalString(data.boundDeviceId, 128))
+        && (!('boundDeviceLabel' in data) || isOptionalString(data.boundDeviceLabel, 120))
+        && (!('deviceBoundAt' in data) || data.deviceBoundAt == null || data.deviceBoundAt is number)
+        && (!('lastLoginAt' in data) || data.lastLoginAt == null || data.lastLoginAt is number)
+        && (!('emailStatus' in data) || data.emailStatus in ['sent', 'failed', 'pending', 'not_configured'])
+        && (!('emailSentAt' in data) || data.emailSentAt == null || data.emailSentAt is number)
+        && (!('requestId' in data) || isOptionalString(data.requestId, 128))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Non-sensitive connection probe document
+    match /test/{docId} {
+      allow get: if docId == 'connection';
+      allow list, write: if false;
+    }
+
+    // Admin registry
+    match /admins/{uid} {
+      allow get: if isValidId(uid) && (isAdmin() || (isSignedIn() && request.auth.uid == uid));
+      allow list: if isAdmin();
+      allow create, update, delete: if isValidId(uid) && isAdmin();
+    }
+
+    // Public invite requests: anyone can submit a strictly validated pending request,
+    // only verified admins can read, list, update, or delete (protects member PII).
+    match /accessRequests/{requestId} {
+      allow create: if isValidId(requestId) && isValidAccessRequestCreate();
+      allow read, list: if isAdmin();
+      allow update: if isValidId(requestId) && isAdmin() && isValidAccessRequestAdminUpdate();
+      allow delete: if isValidId(requestId) && isAdmin();
+    }
+
+    // Private members directory: strictly admin-only; never stores plaintext access codes.
+    match /members/{memberId} {
+      allow read, list: if isAdmin();
+      allow create: if isValidId(memberId) && isAdmin() && isValidMember()
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time;
+      allow update: if isValidId(memberId) && isAdmin() && isValidMember()
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if isValidId(memberId) && isAdmin();
+    }
+  }
+}

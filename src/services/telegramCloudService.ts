@@ -1,7 +1,8 @@
 import { Track, TelegramChannelConfig } from '../types';
 import { saveTrackWithAudio } from './storageDb';
-import { getApiBaseUrl, resolveAudioStreamUrl, isRunningInNativeApp, resolveTelegramFilePath } from './apiConfig';
+import { getApiBaseUrl, resolveAudioStreamUrl, resolveTelegramFilePath } from './apiConfig';
 import { DEFAULT_TRACKS } from '../data/defaultTracks';
+import { getAuthHeaders, emitAuthExpired } from './memberAuthService';
 
 const STORAGE_KEY_CONFIG = 'nova_telegram_channel_config';
 const STORAGE_KEY_CLOUD_TRACKS = 'nova_cloud_channel_tracks_v2';
@@ -99,7 +100,7 @@ export const ARTIST_PROFILES: Record<string, { photoUrl: string; bio: string }> 
 
 class TelegramCloudService {
   private config: TelegramChannelConfig = {
-    botToken: '8717270921:AAFxvHPnWWawsJOf8ZONGJXdu-qatjD4X6g',
+    botToken: '',
     channelId: '-1003542494794',
     channelTitle: 'NOVA Private Library',
     isConfigured: true,
@@ -113,11 +114,7 @@ class TelegramCloudService {
     this.loadSavedTracks();
 
     if (typeof window !== 'undefined') {
-      // Auto-poll tracks gently on app open and then periodically
-      setTimeout(() => {
-        this.autoFetchTracks().catch(() => {});
-      }, 1500);
-
+      // Only poll periodically when window is active; server requires authenticated session
       setInterval(() => {
         this.autoFetchTracks().catch(() => {});
       }, 120000);
@@ -133,9 +130,9 @@ class TelegramCloudService {
       const saved = localStorage.getItem(STORAGE_KEY_CONFIG);
       if (saved) {
         const parsed = JSON.parse(saved);
-        // Automatically purge any old deleted bot token
-        if (parsed.botToken && (parsed.botToken.includes('8846538187') || !parsed.botToken.includes('8717270921'))) {
-          parsed.botToken = '8717270921:AAFxvHPnWWawsJOf8ZONGJXdu-qatjD4X6g';
+        // Automatically purge revoked legacy bot tokens; preserve any user-updated active token
+        if (parsed.botToken && (parsed.botToken.includes('8846538187') || parsed.botToken.includes('8717270921'))) {
+          parsed.botToken = '';
           localStorage.setItem(STORAGE_KEY_CONFIG, JSON.stringify(parsed));
         }
         this.config = { ...this.config, ...parsed };
@@ -296,7 +293,14 @@ class TelegramCloudService {
   public async autoFetchTracks(): Promise<Track[]> {
     try {
       const apiBase = getApiBaseUrl();
-      const res = await fetch(`${apiBase}/api/telegram/tracks`);
+      const res = await fetch(`${apiBase}/api/telegram/tracks`, {
+        credentials: 'include',
+        headers: getAuthHeaders(),
+      });
+      if (res.status === 401) {
+        emitAuthExpired('Your access session has expired or was revoked.');
+        return this.cloudTracks;
+      }
       if (res.ok) {
         const data = await res.json();
         if (data.success && Array.isArray(data.tracks) && data.tracks.length > 0) {
@@ -315,10 +319,10 @@ class TelegramCloudService {
       console.warn('Auto fetch from /api/telegram/tracks failed, using direct Telegram sync:', e);
     }
 
-    // Direct Telegram fallback ONLY when running in APK/native or custom token configured
-    if (isRunningInNativeApp() || Boolean(this.config.botToken)) {
+    // Direct Telegram fallback ONLY when a bot token is explicitly configured
+    if (Boolean(this.config.botToken)) {
       try {
-        const token = this.config.botToken || '8717270921:AAFxvHPnWWawsJOf8ZONGJXdu-qatjD4X6g';
+        const token = this.config.botToken;
         const controller = new AbortController();
         const timer = setTimeout(() => controller.abort(), 4000);
         let tgRes: Response;

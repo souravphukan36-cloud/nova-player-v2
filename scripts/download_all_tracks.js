@@ -3,7 +3,19 @@ import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
 
-const TELEGRAM_BOT_TOKEN = '8846538187:AAFEp639xOsFH6zXHoocOJeAzxzDET3cLZg';
+function loadBotToken() {
+  if (process.env.TELEGRAM_BOT_TOKEN) return process.env.TELEGRAM_BOT_TOKEN.trim();
+  const cfgPath = path.join(process.cwd(), '.cache', 'telegram_config.json');
+  if (fs.existsSync(cfgPath)) {
+    try {
+      const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf-8'));
+      if (cfg?.botToken) return String(cfg.botToken).trim();
+    } catch {}
+  }
+  throw new Error('TELEGRAM_BOT_TOKEN not set in env or .cache/telegram_config.json');
+}
+
+const TELEGRAM_BOT_TOKEN = loadBotToken();
 const AUDIO_CACHE_DIR = path.join(process.cwd(), '.cache', 'audio');
 
 fs.mkdirSync(AUDIO_CACHE_DIR, { recursive: true });

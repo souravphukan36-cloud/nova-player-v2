@@ -50,11 +50,11 @@ export const CloudTab: React.FC = () => {
   const [tempChannelId, setTempChannelId] = useState(channelConfig.channelId);
 
   useEffect(() => {
-    if (channelConfig.botToken && (channelConfig.botToken.includes('8846538187') || !channelConfig.botToken.includes('8717270921'))) {
-      const updated = { ...channelConfig, botToken: '8717270921:AAFxvHPnWWawsJOf8ZONGJXdu-qatjD4X6g' };
+    if (channelConfig.botToken && (channelConfig.botToken.includes('8846538187') || channelConfig.botToken.includes('8717270921'))) {
+      const updated = { ...channelConfig, botToken: '' };
       telegramCloudService.saveConfig(updated);
       setChannelConfig(updated);
-      setTempBotToken(updated.botToken);
+      setTempBotToken('');
     }
   }, [channelConfig]);
 
@@ -188,19 +188,29 @@ export const CloudTab: React.FC = () => {
 
   const handleSaveConfig = async () => {
     setIsSyncing(true);
+    const cleanToken = tempBotToken.trim();
+    const cleanChannel = tempChannelId.trim() || '-1003542494794';
     const updated = telegramCloudService.saveConfig({
-      botToken: tempBotToken,
-      channelId: tempChannelId,
+      botToken: cleanToken,
+      channelId: cleanChannel,
     });
     setChannelConfig(updated);
     setConfigModalOpen(false);
 
     try {
-      await fetch('/api/telegram/sync', {
+      const apiBase = getApiBaseUrl();
+      const syncRes = await fetch(`${apiBase}/api/telegram/sync`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ botToken: tempBotToken, channelId: tempChannelId })
+        body: JSON.stringify({ botToken: cleanToken, channelId: cleanChannel })
       });
+      if (syncRes.ok) {
+        const data = await syncRes.json();
+        if (data.tokenValid === false) {
+          setSyncFeedback('Bot token unauthorized — please check token from @BotFather');
+          return;
+        }
+      }
       const res = await telegramCloudService.autoFetchTracks();
       if (res && res.length > 0) {
         addTracks(res);
@@ -610,7 +620,7 @@ export const CloudTab: React.FC = () => {
                   type="password"
                   value={tempBotToken}
                   onChange={(e) => setTempBotToken(e.target.value)}
-                  placeholder="8717270921:..."
+                  placeholder="123456789:AA..."
                   className="w-full p-2.5 rounded-xl bg-white/5 border border-white/10 text-white focus:outline-none focus:border-white/30 font-mono"
                 />
               </div>

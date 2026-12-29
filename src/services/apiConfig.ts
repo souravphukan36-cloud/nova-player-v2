@@ -1,17 +1,25 @@
+import { Capacitor } from '@capacitor/core';
+import telegramFilePathsJson from '../data/telegramFilePaths.json';
+
 /**
  * Direct Telegram Cloud CDN & API Resolution:
  * Enables 100% standalone audio streaming and image rendering across:
  * - Android APK (Capacitor WebView) on physical mobile phones
  * - Web Browser & PWA environments
- * - Localhost development / offline clones
+ * - GitHub static deployments & localhost clones
  */
 
-export const DEFAULT_TELEGRAM_BOT_TOKEN = '8717270921:AAFxvHPnWWawsJOf8ZONGJXdu-qatjD4X6g';
+export const DEFAULT_TELEGRAM_BOT_TOKEN =
+  (typeof import.meta !== 'undefined' && (import.meta as any).env?.VITE_TELEGRAM_BOT_TOKEN) ||
+  '';
+
 export const DEFAULT_TELEGRAM_CHANNEL_ID = '-1003542494794';
 
-// Pre-verified fast-path mappings for instant startup without network roundtrip
-export const DEFAULT_TELEGRAM_PATH_CACHE: Record<string, string> = {
-  // Verified Audio Files (Fresh CDN Mapping)
+const STORAGE_KEY_CONFIG = 'nova_telegram_channel_config';
+const STORAGE_CACHE_KEY = 'nova_tg_resolved_paths_v4';
+
+const LEGACY_TELEGRAM_PATH_CACHE: Record<string, string> = {
+  // Legacy baseline audio mappings
   'CQACAgUAAyEFAATTJi5KAAMEaqBCEBwPUmlyqTcWfoipPLVtC7kAAjc3AAL02QABVW7eevC-lMmhPQQ': 'music/file_146',
   'CQACAgUAAyEFAATTJi5KAAMFaqBCLba3K3viyRgu4Na7ln7vukQAAjg3AAL02QABVQevV5-sQ44CPQQ': 'music/file_151',
   'CQACAgUAAyEFAATTJi5KAAMHaqA-VHWYNBEJ_i_dtgh3LG1RjWQAAsAhAAKZfgFVbci9y_dlFhM9BA': 'music/file_150',
@@ -48,7 +56,12 @@ export const DEFAULT_TELEGRAM_PATH_CACHE: Record<string, string> = {
   'AAMCBQADIQUABNMmLkoAAytqqD9DzXNipCMghwHw5QWvrvY2SgACXiEAAk4ySFW2JA0cD87dSgEAB20AAz0E': 'thumbnails/file_99.jpg'
 };
 
-const STORAGE_CACHE_KEY = 'nova_tg_resolved_paths_v4';
+// Pre-verified fast-path mappings combining bundled 158+ vault files + legacy map
+export const DEFAULT_TELEGRAM_PATH_CACHE: Record<string, string> = {
+  ...LEGACY_TELEGRAM_PATH_CACHE,
+  ...((telegramFilePathsJson as { resolved?: Record<string, string> })?.resolved || {}),
+};
+
 let runtimeCache: Record<string, string> = { ...DEFAULT_TELEGRAM_PATH_CACHE };
 
 try {
@@ -72,7 +85,26 @@ function persistRuntimeCache() {
   }
 }
 
-import { Capacitor } from '@capacitor/core';
+export function getActiveTelegramBotToken(): string {
+  try {
+    if (typeof window !== 'undefined') {
+      const raw = localStorage.getItem(STORAGE_KEY_CONFIG);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (
+          parsed?.botToken &&
+          typeof parsed.botToken === 'string' &&
+          parsed.botToken.includes(':') &&
+          !parsed.botToken.includes('8846538187') &&
+          !parsed.botToken.includes('8717270921')
+        ) {
+          return parsed.botToken.trim();
+        }
+      }
+    }
+  } catch {}
+  return DEFAULT_TELEGRAM_BOT_TOKEN;
+}
 
 export function isRunningInNativeApp(): boolean {
   if (typeof window === 'undefined') return false;
@@ -96,13 +128,25 @@ export function extractFileId(url: string | undefined): string | null {
   return null;
 }
 
+export function isSameOriginAudioUrl(url: string | undefined): boolean {
+  if (!url) return false;
+  if (url.startsWith('blob:') || url.startsWith('data:')) return true;
+  if (url.startsWith('/')) return true;
+  if (typeof window !== 'undefined' && url.startsWith(window.location.origin)) return true;
+  return false;
+}
+
 export async function resolveTelegramFilePath(fileId: string, forceRefresh = false): Promise<string | null> {
   if (!forceRefresh) {
     if (runtimeCache[fileId]) return runtimeCache[fileId];
     if (DEFAULT_TELEGRAM_PATH_CACHE[fileId]) return DEFAULT_TELEGRAM_PATH_CACHE[fileId];
   }
+  const token = getActiveTelegramBotToken();
+  if (!token) {
+    return runtimeCache[fileId] || DEFAULT_TELEGRAM_PATH_CACHE[fileId] || null;
+  }
   try {
-    const res = await fetch(`https://api.telegram.org/bot${DEFAULT_TELEGRAM_BOT_TOKEN}/getFile?file_id=${encodeURIComponent(fileId)}`);
+    const res = await fetch(`https://api.telegram.org/bot${token}/getFile?file_id=${encodeURIComponent(fileId)}`);
     if (res.ok) {
       const data = await res.json() as { ok: boolean; result?: { file_path?: string } };
       if (data.ok && data.result?.file_path) {
@@ -114,7 +158,7 @@ export async function resolveTelegramFilePath(fileId: string, forceRefresh = fal
   } catch (err) {
     console.warn('Direct Telegram getFile resolution error for fileId', fileId, err);
   }
-  return DEFAULT_TELEGRAM_PATH_CACHE[fileId] || null;
+  return runtimeCache[fileId] || DEFAULT_TELEGRAM_PATH_CACHE[fileId] || null;
 }
 
 export const LIVE_BACKEND_URL = 'https://ais-pre-fbhban2e5wt3mdzpzgznj3-920461303128.asia-southeast1.run.app';
@@ -148,8 +192,8 @@ export const LOCAL_AUDIO_MAP: Record<string, string> = {
 
 /**
  * Synchronous Audio URL Resolver
- * In Android APK: Returns local bundled master audio so it plays instantly offline with 100% guarantee!
- * In Web Browser: Uses local /api/telegram/audio proxy when available or bundled audio
+ * - On Android APK / static file clients: resolves cached Telegram CDN URL directly (never hits non-existent /api/telegram/audio)
+ * - On Web Browser with Node/Express server: uses /api/telegram/audio proxy cleanly
  */
 export function resolveAudioStreamUrl(url: string | undefined): string {
   if (!url) return '';
@@ -157,18 +201,46 @@ export function resolveAudioStreamUrl(url: string | undefined): string {
     return url;
   }
 
-  // 1. Absolute URLs (Direct Telegram Worldwide Edge CDN)
+  // Replace any stale bot token embedded inside old URLs with currently active bot token
+  if (url.startsWith('https://api.telegram.org/file/bot')) {
+    const activeToken = getActiveTelegramBotToken();
+    if (activeToken) {
+      return url.replace(/https:\/\/api\.telegram\.org\/file\/bot[^/]+\//, `https://api.telegram.org/file/bot${activeToken}/`);
+    }
+    return url;
+  }
+
   if (url.startsWith('http://') || url.startsWith('https://')) {
     return url;
   }
 
-  // 2. Telegram Cloud Audio Stream proxy
   const fileId = extractFileId(url);
   if (fileId) {
+    const activeToken = getActiveTelegramBotToken();
+    if (isRunningInNativeApp() && activeToken) {
+      const cachedPath = runtimeCache[fileId] || DEFAULT_TELEGRAM_PATH_CACHE[fileId];
+      if (cachedPath) {
+        return `https://api.telegram.org/file/bot${activeToken}/${cachedPath}`;
+      }
+    }
     return `/api/telegram/audio?file_id=${encodeURIComponent(fileId)}`;
   }
 
   return url;
+}
+
+/**
+ * Resolve direct Telegram CDN URL asynchronously (used as instant fallback when local /api proxy is unavailable,
+ * such as static GitHub builds or Capacitor Android APKs)
+ */
+export async function resolveDirectTelegramAudioUrl(url: string | undefined, forceRefresh = false): Promise<string | null> {
+  const fileId = extractFileId(url);
+  if (!fileId) return null;
+  const activeToken = getActiveTelegramBotToken();
+  if (!activeToken) return null;
+  const resolvedPath = await resolveTelegramFilePath(fileId, forceRefresh);
+  if (!resolvedPath) return null;
+  return `https://api.telegram.org/file/bot${activeToken}/${resolvedPath}`;
 }
 
 /**
@@ -186,7 +258,7 @@ export async function resolveAudioStreamUrlAsync(url: string | undefined): Promi
   if (inNative && fileId) {
     const directPath = await resolveTelegramFilePath(fileId);
     if (directPath) {
-      return `https://api.telegram.org/file/bot${DEFAULT_TELEGRAM_BOT_TOKEN}/${directPath}`;
+      return `https://api.telegram.org/file/bot${getActiveTelegramBotToken()}/${directPath}`;
     }
   }
 
@@ -221,7 +293,6 @@ export function resolveImageUrl(url: string | undefined): string {
     return url;
   }
 
-  // If pointing to public covers folder (/covers/...)
   if (url.startsWith('/covers/')) {
     return url;
   }
@@ -233,7 +304,7 @@ export function resolveImageUrl(url: string | undefined): string {
     }
     const cachedPath = runtimeCache[fileId] || DEFAULT_TELEGRAM_PATH_CACHE[fileId];
     if (isRunningInNativeApp() && cachedPath) {
-      return `https://api.telegram.org/file/bot${DEFAULT_TELEGRAM_BOT_TOKEN}/${cachedPath}`;
+      return `https://api.telegram.org/file/bot${getActiveTelegramBotToken()}/${cachedPath}`;
     }
     if (cachedPath) {
       return `/api/telegram/image?file_id=${fileId}&path=${encodeURIComponent(cachedPath)}`;

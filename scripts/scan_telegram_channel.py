@@ -5,8 +5,22 @@ import time
 import os
 import re
 
-TOKEN = '8717270921:AAFxvHPnWWawsJOf8ZONGJXdu-qatjD4X6g'
-CHANNEL_ID = '-1003542494794'
+def load_token():
+    token = os.environ.get('TELEGRAM_BOT_TOKEN', '').strip()
+    if token:
+        return token
+    cfg_path = os.path.join(os.getcwd(), '.cache', 'telegram_config.json')
+    if os.path.exists(cfg_path):
+        try:
+            with open(cfg_path, 'r', encoding='utf-8') as f:
+                data = json.load(f)
+                return str(data.get('botToken', '')).strip()
+        except Exception:
+            pass
+    raise RuntimeError('TELEGRAM_BOT_TOKEN not set in env or .cache/telegram_config.json')
+
+TOKEN = load_token()
+CHANNEL_ID = os.environ.get('TELEGRAM_CHANNEL_ID', '-1003542494794')
 CACHE_FILE = '/app/applet/src/data/telegram_recovered_tracks.json'
 ALT_CACHE_FILE = '/app/applet/.cache/dynamic_tracks.json'
 

@@ -1,16 +1,18 @@
 import React from 'react';
 import { usePlayer } from '../context/PlayerContext';
-import { Bell, Sparkles } from 'lucide-react';
+import { Bell, Sparkles, LogOut } from 'lucide-react';
 
 interface OneUIHeaderProps {
   title?: string;
   subtitle?: string;
   onOpenSettings?: () => void;
+  onLogout?: () => void;
 }
 
 export const OneUIHeader: React.FC<OneUIHeaderProps> = ({ 
   title, 
   subtitle,
+  onLogout,
 }) => {
   const { 
     settings, 
@@ -100,15 +102,28 @@ export const OneUIHeader: React.FC<OneUIHeaderProps> = ({
           </div>
         </div>
 
-        {/* Live Alert Green Pill Button */}
-        <button
-          onClick={() => requestNotificationPermission()}
-          title="Enable Live Notification & Lock Screen Controls"
-          className="flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-emerald-500/40 bg-[#051c14] hover:bg-[#092a1f] text-emerald-400 active:scale-95 transition-all text-xs font-bold shadow-sm"
-        >
-          <Bell className="w-3.5 h-3.5" />
-          <span>Live Alert</span>
-        </button>
+        <div className="flex items-center gap-2">
+          {/* Live Alert Green Pill Button */}
+          <button
+            onClick={() => requestNotificationPermission()}
+            title="Enable Live Notification & Lock Screen Controls"
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-emerald-500/40 bg-[#051c14] hover:bg-[#092a1f] text-emerald-400 active:scale-95 transition-all text-xs font-bold shadow-sm"
+          >
+            <Bell className="w-3.5 h-3.5" />
+            <span>Live Alert</span>
+          </button>
+
+          {onLogout && (
+            <button
+              onClick={onLogout}
+              title="Sign out"
+              aria-label="Sign out"
+              className="w-8 h-8 rounded-full border border-white/12 bg-white/5 hover:bg-white/10 text-neutral-300 hover:text-white flex items-center justify-center transition-colors"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+            </button>
+          )}
+        </div>
       </div>
 
       {/* 3. Section Title & Subtitle (Shown on Settings, Library, etc.) */}

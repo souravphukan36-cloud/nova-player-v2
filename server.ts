@@ -3,12 +3,28 @@ import path from 'path';
 import https from 'https';
 import fs from 'fs';
 import crypto from 'crypto';
+import nodemailer from 'nodemailer';
 import { createServer as createViteServer } from 'vite';
 import { TELEGRAM_VAULT_TRACKS } from './src/data/telegramRecoveredTracks';
 
 const PORT = 3000;
-const TELEGRAM_BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN || '8717270921:AAFxvHPnWWawsJOf8ZONGJXdu-qatjD4X6g';
-const TELEGRAM_CHANNEL_ID = process.env.TELEGRAM_CHANNEL_ID || '-1003542494794';
+const ADMIN_OWNER_EMAIL = 'souravphukan36@gmail.com';
+let FIREBASE_PROJECT_ID = 'mimetic-rhythm-hpthm';
+try {
+  const fbCfgPath = path.join(process.cwd(), 'firebase-applet-config.json');
+  if (fs.existsSync(fbCfgPath)) {
+    const fbCfg = JSON.parse(fs.readFileSync(fbCfgPath, 'utf-8'));
+    if (fbCfg?.projectId) FIREBASE_PROJECT_ID = String(fbCfg.projectId);
+  }
+} catch {}
+const rawEnvToken = (process.env.TELEGRAM_BOT_TOKEN || '').replace(/\s+/g, '');
+const isEnvTokenValidFormat = /^\d+:[\w-]+$/.test(rawEnvToken);
+let TELEGRAM_BOT_TOKEN = isEnvTokenValidFormat ? rawEnvToken : '';
+const rawEnvChannel = (process.env.TELEGRAM_CHANNEL_ID || '').trim();
+let TELEGRAM_CHANNEL_ID = rawEnvChannel
+  ? (rawEnvChannel.startsWith('100') ? `-${rawEnvChannel}` : rawEnvChannel)
+  : '-1003542494794';
+let telegramTokenStatus: 'ok' | 'unauthorized' | 'unknown' = 'unknown';
 
 // High-speed disk cache directories (Spotify-grade edge caching)
 const CACHE_DIR = path.join(process.cwd(), '.cache');
@@ -23,6 +39,22 @@ try {
 } catch (e) {
   console.warn('Cache directory creation notice:', e);
 }
+
+const TELEGRAM_CONFIG_FILE = path.join(CACHE_DIR, 'telegram_config.json');
+try {
+  if (!isEnvTokenValidFormat && fs.existsSync(TELEGRAM_CONFIG_FILE)) {
+    const savedCfg = JSON.parse(fs.readFileSync(TELEGRAM_CONFIG_FILE, 'utf-8'));
+    if (savedCfg?.botToken && typeof savedCfg.botToken === 'string' && /^\d+:[\w-]+$/.test(savedCfg.botToken.trim())) {
+      TELEGRAM_BOT_TOKEN = savedCfg.botToken.trim();
+    }
+    if (!rawEnvChannel && savedCfg?.channelId && typeof savedCfg.channelId === 'string') {
+      TELEGRAM_CHANNEL_ID = savedCfg.channelId.trim();
+    }
+  }
+  if (rawEnvToken && !isEnvTokenValidFormat) {
+    console.warn('[Telegram Config] TELEGRAM_BOT_TOKEN env value is invalid (missing ":"), using fallback config until fixed in Secrets.');
+  }
+} catch {}
 
 function detectAudioContentType(filePath: string): string {
   try {
@@ -114,14 +146,14 @@ function getImageCachePath(fileId: string): string {
 const BASE_TRACKS = [
   {
     id: "tg-tu-kya-jaane",
-    fileId: "CQACAgUAAyEFAATTJi5KAAMyasNw2ap2pCDvj0WOGP6JCEejbyUAAj4iAAK0qxlWSRS-TFeoNAABPQQ",
+    fileId: "CQACAgUAAyEFAATTJi5KAAMyazIIfcdmfp7qQBrCzoF3XZ4QQIIAAj4iAAK0qxlWH5sLqNb111E9BA",
     title: "Tu Kya Jaane",
     artist: "A.R. Rahman",
     album: "Amar Singh Chamkila",
     duration: 256,
     format: "m4a",
     coverArt: "/covers/tu-kya-jaane.jpg",
-    audioUrl: "/api/telegram/audio?file_id=CQACAgUAAyEFAATTJi5KAAMyasNw2ap2pCDvj0WOGP6JCEejbyUAAj4iAAK0qxlWSRS-TFeoNAABPQQ",
+    audioUrl: "/api/telegram/audio?file_id=CQACAgUAAyEFAATTJi5KAAMyazIIfcdmfp7qQBrCzoF3XZ4QQIIAAj4iAAK0qxlWH5sLqNb111E9BA",
     synthPreset: "acoustic",
     genre: "Soulful / Bollywood Classical",
     folder: "NOVA Private Library / A.R. Rahman",
@@ -140,14 +172,14 @@ const BASE_TRACKS = [
   },
   {
     id: "tg-tu-bata",
-    fileId: "CQACAgUAAyEFAATTJi5KAAMzasNw2pOyU3eFxQ-wlp_yn5WSerAAAj8iAAK0qxlWlKzlnht75E89BA",
+    fileId: "CQACAgUAAyEFAATTJi5KAAMzazIHGJ3FphdmlRfuBiVwtj66-4UAAj8iAAK0qxlWl6Rahi2hVtU9BA",
     title: "Tu Bata",
     artist: "AFTAB",
     album: "Tu Bata - Single",
     duration: 160,
     format: "m4a",
     coverArt: "/covers/tu-bata.jpg",
-    audioUrl: "/api/telegram/audio?file_id=CQACAgUAAyEFAATTJi5KAAMzasNw2pOyU3eFxQ-wlp_yn5WSerAAAj8iAAK0qxlWlKzlnht75E89BA",
+    audioUrl: "/api/telegram/audio?file_id=CQACAgUAAyEFAATTJi5KAAMzazIHGJ3FphdmlRfuBiVwtj66-4UAAj8iAAK0qxlWl6Rahi2hVtU9BA",
     synthPreset: "acoustic",
     genre: "Indie Acoustic / Pop",
     folder: "NOVA Private Library / AFTAB",
@@ -164,14 +196,14 @@ const BASE_TRACKS = [
   },
   {
     id: "tg-husn",
-    fileId: "CQACAgUAAyEFAATTJi5KAAM0asNw3FaNcLEMXiRz2jCZsAwxSBkAAkAiAAK0qxlWWMXTt8DSghU9BA",
+    fileId: "CQACAgUAAyEFAATTJi5KAAM0azIIeT532ed-K9ZIZEcDZwg_Z7oAAkAiAAK0qxlWlFxPlgHQnxk9BA",
     title: "Husn",
     artist: "Anuv Jain",
     album: "Husn - Single",
     duration: 217,
     format: "m4a",
     coverArt: "/covers/husn.jpg",
-    audioUrl: "/api/telegram/audio?file_id=CQACAgUAAyEFAATTJi5KAAM0asNw3FaNcLEMXiRz2jCZsAwxSBkAAkAiAAK0qxlWWMXTt8DSghU9BA",
+    audioUrl: "/api/telegram/audio?file_id=CQACAgUAAyEFAATTJi5KAAM0azIIeT532ed-K9ZIZEcDZwg_Z7oAAkAiAAK0qxlWlFxPlgHQnxk9BA",
     synthPreset: "acoustic",
     genre: "Indie Acoustic / Poetry",
     folder: "NOVA Private Library / Anuv Jain",
@@ -189,14 +221,14 @@ const BASE_TRACKS = [
   },
   {
     id: "tg-inaam",
-    fileId: "CQACAgUAAyEFAATTJi5KAAM1asNw3s2xnNSZ6KEgSHuZfNXGHngAAkEiAAK0qxlW8Z7k1pxqPaY9BA",
+    fileId: "CQACAgUAAyEFAATTJi5KAAM1azIId94LgMwUClh0SeJJtY1XnfsAAkEiAAK0qxlWdluZubR_yf89BA",
     title: "Inaam",
     artist: "Anuv Jain",
     album: "Inaam - Single",
     duration: 257,
     format: "m4a",
     coverArt: "/covers/inaam.jpg",
-    audioUrl: "/api/telegram/audio?file_id=CQACAgUAAyEFAATTJi5KAAM1asNw3s2xnNSZ6KEgSHuZfNXGHngAAkEiAAK0qxlW8Z7k1pxqPaY9BA",
+    audioUrl: "/api/telegram/audio?file_id=CQACAgUAAyEFAATTJi5KAAM1azIId94LgMwUClh0SeJJtY1XnfsAAkEiAAK0qxlWdluZubR_yf89BA",
     synthPreset: "acoustic",
     genre: "Indie Acoustic / Melancholy",
     folder: "NOVA Private Library / Anuv Jain",
@@ -213,14 +245,14 @@ const BASE_TRACKS = [
   },
   {
     id: "tg-gul",
-    fileId: "CQACAgUAAyEFAATTJi5KAAM2asNw4YImA0zJyyYPVuzET0x2XIgAAkIiAAK0qxlWrj48NKkXEGk9BA",
+    fileId: "CQACAgUAAyEFAATTJi5KAAM2azIIddIMJ-9E5D6oBI6qNgMek3YAAkIiAAK0qxlWFvz8OyZ4-ew9BA",
     title: "Gul",
     artist: "Anuv Jain",
     album: "Gul - Single",
     duration: 217,
     format: "m4a",
     coverArt: "/covers/gul.jpg",
-    audioUrl: "/api/telegram/audio?file_id=CQACAgUAAyEFAATTJi5KAAM2asNw4YImA0zJyyYPVuzET0x2XIgAAkIiAAK0qxlWrj48NKkXEGk9BA",
+    audioUrl: "/api/telegram/audio?file_id=CQACAgUAAyEFAATTJi5KAAM2azIIddIMJ-9E5D6oBI6qNgMek3YAAkIiAAK0qxlWFvz8OyZ4-ew9BA",
     synthPreset: "acoustic",
     genre: "Indie Acoustic / Poetry",
     folder: "NOVA Private Library / Anuv Jain",
@@ -237,14 +269,14 @@ const BASE_TRACKS = [
   },
   {
     id: "tg-baarishein",
-    fileId: "CQACAgUAAyEFAATTJi5KAAM3asNw46C2FQob9hh8VqYTIsIdSqgAAkMiAAK0qxlWhnKNwKOUyK89BA",
+    fileId: "CQACAgUAAyEFAATTJi5KAAM3azIIcwH9JS9qLDaDH-9XaRg19hsAAkMiAAK0qxlWM0npGRLQDoc9BA",
     title: "Baarishein",
     artist: "Anuv Jain",
     album: "Baarishein - Single",
     duration: 207,
     format: "m4a",
     coverArt: "/covers/baarishein.jpg",
-    audioUrl: "/api/telegram/audio?file_id=CQACAgUAAyEFAATTJi5KAAM3asNw46C2FQob9hh8VqYTIsIdSqgAAkMiAAK0qxlWhnKNwKOUyK89BA",
+    audioUrl: "/api/telegram/audio?file_id=CQACAgUAAyEFAATTJi5KAAM3azIIcwH9JS9qLDaDH-9XaRg19hsAAkMiAAK0qxlWM0npGRLQDoc9BA",
     synthPreset: "acoustic",
     genre: "Indie Acoustic / Poetry",
     folder: "NOVA Private Library / Anuv Jain",
@@ -262,14 +294,14 @@ const BASE_TRACKS = [
   },
   {
     id: "tg-baarishein-acoustic",
-    fileId: "CQACAgUAAyEFAATTJi5KAAM4asNw5xeRgLkdnN0pXv3cYO9JrnoAAkQiAAK0qxlW0W_Z7WyW9Uk9BA",
+    fileId: "CQACAgUAAyEFAATTJi5KAAM4azIIcabpME_iLK8cf6mhXtQcXm8AAkQiAAK0qxlW4rB5iYVUeUs9BA",
     title: "Baarishein (Acoustic)",
     artist: "Anuv Jain",
     album: "Baarishein (Live Acoustic Session)",
     duration: 209,
     format: "m4a",
     coverArt: "/covers/baarishein-acoustic.jpg",
-    audioUrl: "/api/telegram/audio?file_id=CQACAgUAAyEFAATTJi5KAAM4asNw5xeRgLkdnN0pXv3cYO9JrnoAAkQiAAK0qxlW0W_Z7WyW9Uk9BA",
+    audioUrl: "/api/telegram/audio?file_id=CQACAgUAAyEFAATTJi5KAAM4azIIcabpME_iLK8cf6mhXtQcXm8AAkQiAAK0qxlW4rB5iYVUeUs9BA",
     synthPreset: "acoustic",
     genre: "Raw Acoustic / Studio Session",
     folder: "NOVA Private Library / Anuv Jain",
@@ -285,14 +317,14 @@ const BASE_TRACKS = [
   },
   {
     id: "tg-antariksh",
-    fileId: "CQACAgUAAyEFAATTJi5KAAM5asNw6c_ljG-53WqTvhxi2b-IXAYAAkUiAAK0qxlWcdlsg5ib5mQ9BA",
+    fileId: "CQACAgUAAyEFAATTJi5KAAM5azIIb5R7aEJVMuXE9MePr7pzFioAAkUiAAK0qxlWNvgx-twhNGs9BA",
     title: "Antariksh",
     artist: "Anuv Jain",
     album: "Antariksh - Single",
     duration: 165,
     format: "m4a",
     coverArt: "/covers/antariksh.jpg",
-    audioUrl: "/api/telegram/audio?file_id=CQACAgUAAyEFAATTJi5KAAM5asNw6c_ljG-53WqTvhxi2b-IXAYAAkUiAAK0qxlWcdlsg5ib5mQ9BA",
+    audioUrl: "/api/telegram/audio?file_id=CQACAgUAAyEFAATTJi5KAAM5azIIb5R7aEJVMuXE9MePr7pzFioAAkUiAAK0qxlWNvgx-twhNGs9BA",
     synthPreset: "acoustic",
     genre: "Indie Space Acoustic / Poetry",
     folder: "NOVA Private Library / Anuv Jain",
@@ -461,6 +493,55 @@ const filePathCache: Record<string, string> = {
   'AAMCBQADIQUABNMmLkoAAytqqD9DzXNipCMghwHw5QWvrvY2SgACXiEAAk4ySFW2JA0cD87dSgEAB20AAz0E': 'thumbnails/file_99.jpg'
 };
 
+const tooBigFileIds = new Set<string>([
+  'CQACAgUAAyEFAATTJi5KAAOTazIHssoRq5NlN3Pt83u6yVUhAdcAArghAAJHJFlXikMwxtA2Igk9BA'
+]);
+
+const RESOLVED_PATHS_CACHE_FILE = path.join(CACHE_DIR, 'resolved_tg_paths.json');
+const BUNDLED_PATHS_FILE = path.join(process.cwd(), 'src', 'data', 'telegramFilePaths.json');
+
+try {
+  if (fs.existsSync(BUNDLED_PATHS_FILE)) {
+    const bundled = JSON.parse(fs.readFileSync(BUNDLED_PATHS_FILE, 'utf-8'));
+    if (bundled?.resolved && typeof bundled.resolved === 'object') {
+      Object.assign(filePathCache, bundled.resolved);
+    }
+    if (Array.isArray(bundled?.too_big)) {
+      bundled.too_big.forEach((id: string) => tooBigFileIds.add(id));
+    }
+  }
+  if (fs.existsSync(RESOLVED_PATHS_CACHE_FILE)) {
+    const cached = JSON.parse(fs.readFileSync(RESOLVED_PATHS_CACHE_FILE, 'utf-8'));
+    if (cached?.resolved && typeof cached.resolved === 'object') {
+      Object.assign(filePathCache, cached.resolved);
+    }
+    if (Array.isArray(cached?.too_big)) {
+      cached.too_big.forEach((id: string) => tooBigFileIds.add(id));
+    }
+  }
+} catch {}
+
+let persistPathTimer: NodeJS.Timeout | null = null;
+function schedulePersistResolvedPaths() {
+  if (persistPathTimer) return;
+  persistPathTimer = setTimeout(() => {
+    persistPathTimer = null;
+    try {
+      fs.writeFileSync(
+        RESOLVED_PATHS_CACHE_FILE,
+        JSON.stringify({ resolved: filePathCache, too_big: Array.from(tooBigFileIds) }, null, 2),
+        'utf-8'
+      );
+    } catch {}
+  }, 2000);
+}
+
+const telegramHttpsAgent = new https.Agent({
+  keepAlive: true,
+  maxSockets: 4,
+  timeout: 12000
+});
+
 // Explicit MIME type mapping for high-fidelity audio playback across Chrome/Android/iOS
 const fileMimeCache: Record<string, string> = {
   'CQACAgUAAyEFAATTJi5KAAMEaqBCEBwPUmlyqTcWfoipPLVtC7kAAjc3AAL02QABVW7eevC-lMmhPQQ': 'audio/mpeg', // Arz Kiya Hai (.mp3)
@@ -521,30 +602,68 @@ function cleanAudioMetadata(rawTitle: string, rawPerformer: string): { title: st
   return { title, artist };
 }
 
-async function resolveTelegramFilePath(fileId: string, forceFresh = false): Promise<string | null> {
-  if (!forceFresh && filePathCache[fileId]) return filePathCache[fileId];
-  try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 4500);
-    let res: any;
-    try {
-      res = await fetch(`https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/getFile?file_id=${fileId}`, {
-        signal: controller.signal,
+function httpsGetJson(url: string, timeoutMs = 8000): Promise<{ statusCode: number; body: any }> {
+  return new Promise((resolve, reject) => {
+    const req = https.get(
+      url,
+      {
+        agent: telegramHttpsAgent,
         headers: { 'User-Agent': 'curl/7.68.0' },
-      });
-    } finally {
-      clearTimeout(timer);
-    }
-    if (res && res.ok) {
-      const data = await res.json() as any;
-      if (data.ok && data.result?.file_path) {
-        filePathCache[fileId] = data.result.file_path;
-        return data.result.file_path;
+        timeout: timeoutMs,
+      },
+      (res) => {
+        let raw = '';
+        res.on('data', (chunk) => { raw += chunk; });
+        res.on('end', () => {
+          try {
+            const parsed = JSON.parse(raw);
+            resolve({ statusCode: res.statusCode || 200, body: parsed });
+          } catch {
+            resolve({ statusCode: res.statusCode || 500, body: { ok: false, raw } });
+          }
+        });
       }
-    }
-  } catch (err: any) {
-    if (err?.name !== 'AbortError' && !err?.message?.includes('aborted') && !err?.message?.includes('timeout')) {
-      console.warn('Failed to resolve Telegram file path for', fileId, err?.message || err);
+    );
+    req.on('timeout', () => {
+      req.destroy(new Error('timeout'));
+    });
+    req.on('error', reject);
+  });
+}
+
+async function resolveTelegramFilePath(fileId: string, forceFresh = false): Promise<string | null> {
+  if (!fileId) return null;
+  if (!forceFresh && filePathCache[fileId]) return filePathCache[fileId];
+  if (tooBigFileIds.has(fileId)) return filePathCache[fileId] || null;
+
+  const url = `https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/getFile?file_id=${encodeURIComponent(fileId)}`;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const { statusCode, body } = await httpsGetJson(url, 8000);
+      if (statusCode === 200 && body?.ok && body?.result?.file_path) {
+        telegramTokenStatus = 'ok';
+        filePathCache[fileId] = body.result.file_path;
+        schedulePersistResolvedPaths();
+        return body.result.file_path;
+      }
+      if (statusCode === 401) {
+        telegramTokenStatus = 'unauthorized';
+        break;
+      }
+      if (statusCode === 400 && String(body?.description || '').includes('file is too big')) {
+        tooBigFileIds.add(fileId);
+        schedulePersistResolvedPaths();
+        return filePathCache[fileId] || null;
+      }
+      if (statusCode === 429 && body?.parameters?.retry_after) {
+        await new Promise((r) => setTimeout(r, Math.min(5000, body.parameters.retry_after * 1000)));
+        continue;
+      }
+      break;
+    } catch {
+      if (attempt === 0) {
+        await new Promise((r) => setTimeout(r, 350));
+      }
     }
   }
   return filePathCache[fileId] || null;
@@ -624,7 +743,8 @@ async function fetchTelegramUpdates(customToken?: string, force = false) {
     return;
   }
 
-  const tokenToUse = (customToken && !customToken.includes('8846538187')) ? customToken : TELEGRAM_BOT_TOKEN;
+  const tokenToUse = (customToken && !customToken.includes('8846538187') && !customToken.includes('8717270921')) ? customToken : TELEGRAM_BOT_TOKEN;
+  if (!tokenToUse) return;
   isFetchingUpdates = true;
   lastFetchTime = now;
 
@@ -889,10 +1009,32 @@ async function deepScanChannelVault() {
 async function startServer() {
   const app = express();
 
+  app.set('trust proxy', 1);
+
+  const setSafeCorsHeaders = (req: Request, res: Response) => {
+    const origin = req.headers.origin;
+    if (origin && typeof origin === 'string') {
+      const host = req.headers.host || '';
+      const isTrusted =
+        origin.includes(host) ||
+        origin.endsWith('.run.app') ||
+        origin.startsWith('http://localhost:') ||
+        origin.startsWith('http://127.0.0.1:') ||
+        origin === 'capacitor://localhost' ||
+        origin === 'https://localhost';
+      if (isTrusted) {
+        res.setHeader('Access-Control-Allow-Origin', origin);
+        res.setHeader('Access-Control-Allow-Credentials', 'true');
+        res.setHeader('Vary', 'Origin');
+      }
+    }
+    res.setHeader('Access-Control-Allow-Headers', 'Origin, X-Requested-With, Content-Type, Accept, Range, Authorization, X-Admin-Token, X-Admin-Key, X-Device-Id');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, POST, PUT, DELETE, OPTIONS');
+    res.setHeader('Access-Control-Expose-Headers', 'Content-Range, Content-Length, Accept-Ranges');
+  };
+
   app.use((req, res, next) => {
-    res.header('Access-Control-Allow-Origin', '*');
-    res.header('Access-Control-Allow-Headers', 'Origin, X-Requested-With, Content-Type, Accept, Range');
-    res.header('Access-Control-Expose-Headers', 'Content-Range, Content-Length, Accept-Ranges');
+    setSafeCorsHeaders(req, res);
     if (req.method === 'OPTIONS') {
       res.sendStatus(200);
       return;
@@ -934,7 +1076,12 @@ async function startServer() {
 
   // Health check
   app.get('/api/health', (req: Request, res: Response) => {
-    res.json({ status: 'ok', channelId: TELEGRAM_CHANNEL_ID, trackCount: dynamicTracks.length });
+    res.json({
+      status: 'ok',
+      channelId: TELEGRAM_CHANNEL_ID,
+      trackCount: dynamicTracks.length,
+      telegramTokenStatus
+    });
   });
 
   // Manual or automatic deep vault synchronization endpoint
@@ -1046,84 +1193,912 @@ async function startServer() {
   } catch {}
 
   // ========================================================
-  // ZERO-TRUST ADMIN AUTHENTICATION & SECURITY TOKEN ENGINE
+  // PRIVATE MEMBER ACCESS, FIREBASE TOKEN VERIFICATION & GMAIL SMTP
   // ========================================================
-  const ADMIN_MASTER_PASSWORD = process.env.ADMIN_STUDIO_PASSWORD || '2620260095';
-  const ADMIN_PIN = process.env.ADMIN_STUDIO_PIN || process.env.NOVA_ADMIN_PIN || '7788';
-  const ADMIN_TOKEN_SECRET = process.env.ADMIN_TOKEN_SECRET || 'nova_vault_secret_9988_sourav_audiophile';
+  const ADMIN_MASTER_PASSWORD = (process.env.ADMIN_STUDIO_PASSWORD || '').trim();
+  const ADMIN_PIN = (process.env.ADMIN_STUDIO_PIN || process.env.NOVA_ADMIN_PIN || '').trim();
+  const SESSION_SECRET = (
+    process.env.SESSION_SECRET ||
+    process.env.ADMIN_TOKEN_SECRET ||
+    crypto.randomBytes(32).toString('hex')
+  ).trim();
+  const SESSION_COOKIE_NAME = 'nova_session';
+  const SESSION_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
+  const MEMBERS_REGISTRY_FILE = path.join(CACHE_DIR, 'members_registry.json');
 
-  function generateAdminToken(role = 'owner'): string {
-    const timestamp = Date.now();
-    const signature = crypto.createHmac('sha256', ADMIN_TOKEN_SECRET).update(`${role}_${timestamp}`).digest('hex');
-    return `novatkn_${role}_${timestamp}_${signature}`;
+  interface RegistryMember {
+    id: string;
+    name: string;
+    email: string;
+    phone?: string;
+    status: 'active' | 'blocked';
+    codeHash: string;
+    codeSalt: string;
+    codeHint: string;
+    codeVersion: number;
+    boundDeviceId: string | null;
+    boundDeviceLabel: string | null;
+    deviceBoundAt: number | null;
+    lastLoginAt: number | null;
+    emailStatus: 'sent' | 'failed' | 'pending' | 'not_configured';
+    emailSentAt: number | null;
+    requestId?: string | null;
+    createdAtMs: number;
+    updatedAtMs: number;
   }
 
-  function verifyAdminToken(token: string): boolean {
-    if (!token) return false;
-    // Allow master password or PIN directly for verified sessions & admin tools
-    if (token === ADMIN_MASTER_PASSWORD || token === ADMIN_PIN) return true;
+  let memberRegistry: Record<string, RegistryMember> = {};
+  try {
+    if (fs.existsSync(MEMBERS_REGISTRY_FILE)) {
+      memberRegistry = JSON.parse(fs.readFileSync(MEMBERS_REGISTRY_FILE, 'utf-8')) || {};
+    }
+  } catch {
+    memberRegistry = {};
+  }
 
-    const parts = token.split('_');
-    if (parts.length !== 4 || parts[0] !== 'novatkn') return false;
-    const [_, role, timestampStr, signature] = parts;
-    const timestamp = parseInt(timestampStr, 10);
-    if (isNaN(timestamp)) return false;
-
-    // Tokens valid for 30 days
-    if (Date.now() - timestamp > 30 * 24 * 60 * 60 * 1000) return false;
-
-    const expectedSignature = crypto.createHmac('sha256', ADMIN_TOKEN_SECRET).update(`${role}_${timestamp}`).digest('hex');
+  function saveMemberRegistry() {
     try {
-      return crypto.timingSafeEqual(Buffer.from(signature), Buffer.from(expectedSignature));
+      fs.writeFileSync(MEMBERS_REGISTRY_FILE, JSON.stringify(memberRegistry, null, 2), 'utf-8');
+    } catch (e) {
+      console.warn('[Member Registry] Save warning:', e);
+    }
+  }
+
+  function sanitizeMemberForAdmin(m: RegistryMember) {
+    return {
+      id: m.id,
+      name: m.name,
+      email: m.email,
+      phone: m.phone || '',
+      status: m.status,
+      codeHint: m.codeHint,
+      codeVersion: m.codeVersion,
+      boundDeviceId: m.boundDeviceId,
+      boundDeviceLabel: m.boundDeviceLabel,
+      deviceBoundAt: m.deviceBoundAt,
+      lastLoginAt: m.lastLoginAt,
+      emailStatus: m.emailStatus,
+      emailSentAt: m.emailSentAt,
+      requestId: m.requestId || null,
+      createdAtMs: m.createdAtMs,
+      updatedAtMs: m.updatedAtMs,
+    };
+  }
+
+  function findMemberByEmail(email: string): RegistryMember | null {
+    const clean = email.trim().toLowerCase();
+    return Object.values(memberRegistry).find((m) => m.email === clean) || null;
+  }
+
+  function normalizeAccessCode(raw: string): string {
+    return String(raw || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  }
+
+  function generateAccessCode(): string {
+    const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    const bytes = crypto.randomBytes(8);
+    let chars = '';
+    for (let i = 0; i < 8; i++) {
+      chars += alphabet[bytes[i] % alphabet.length];
+    }
+    return `NOVA-${chars.slice(0, 4)}-${chars.slice(4, 8)}`;
+  }
+
+  function hashAccessCode(code: string, salt?: string): { hash: string; salt: string } {
+    const usedSalt = salt || crypto.randomBytes(16).toString('hex');
+    const normalized = normalizeAccessCode(code);
+    const derived = crypto.scryptSync(normalized, usedSalt, 32).toString('hex');
+    return { hash: derived, salt: usedSalt };
+  }
+
+  function verifyAccessCodeHash(code: string, salt: string, expectedHash: string): boolean {
+    if (!code || !salt || !expectedHash) return false;
+    try {
+      const { hash } = hashAccessCode(code, salt);
+      const a = Buffer.from(hash, 'hex');
+      const b = Buffer.from(expectedHash, 'hex');
+      if (a.length !== b.length) return false;
+      return crypto.timingSafeEqual(a, b);
     } catch {
       return false;
     }
   }
 
-  function requireAdminAuth(req: Request, res: Response, next: () => void) {
-    const authHeader = req.headers.authorization;
-    let token = '';
-    if (authHeader && authHeader.startsWith('Bearer ')) {
-      token = authHeader.slice(7).trim();
-    } else if (req.headers['x-admin-token']) {
-      token = String(req.headers['x-admin-token']).trim();
-    } else if (req.headers['x-admin-key']) {
-      token = String(req.headers['x-admin-key']).trim();
-    } else if (req.query.admin_token) {
-      token = String(req.query.admin_token).trim();
-    }
+  function maskAccessCode(code: string): string {
+    const norm = normalizeAccessCode(code);
+    const tail = norm.slice(-4);
+    return `NOVA-••••-${tail}`;
+  }
 
-    if (token === ADMIN_MASTER_PASSWORD || token === ADMIN_PIN || verifyAdminToken(token)) {
-      next();
-    } else {
-      res.status(401).json({
-        success: false,
-        error: 'Unauthorized: Valid Admin Token or Master Key is required.'
+  function safeEquals(a: string, b: string): boolean {
+    if (!a || !b) return false;
+    const ba = Buffer.from(a);
+    const bb = Buffer.from(b);
+    if (ba.length !== bb.length) return false;
+    return crypto.timingSafeEqual(ba, bb);
+  }
+
+  function isGmailSmtpConfigured(): boolean {
+    const user = (process.env.GMAIL_USER || '').trim();
+    const pass = (process.env.GMAIL_APP_PASSWORD || '').replace(/\s+/g, '');
+    return Boolean(user && pass);
+  }
+
+  function escapeHtml(str: string): string {
+    return String(str || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  async function sendAccessCodeEmail(params: {
+    toEmail: string;
+    toName: string;
+    code: string;
+    appUrl: string;
+    isRegenerated?: boolean;
+  }): Promise<'sent' | 'failed' | 'not_configured'> {
+    const user = (process.env.GMAIL_USER || '').trim();
+    const pass = (process.env.GMAIL_APP_PASSWORD || '').replace(/\s+/g, '');
+    if (!user || !pass) return 'not_configured';
+
+    try {
+      const transporter = nodemailer.createTransport({
+        service: 'gmail',
+        auth: { user, pass },
       });
+
+      const safeName = escapeHtml(params.toName || 'Friend');
+      const safeCode = escapeHtml(params.code);
+      const safeUrl = escapeHtml(params.appUrl);
+      const subject = params.isRegenerated
+        ? 'Your new NOVA Player access code'
+        : 'Your NOVA Player access code';
+
+      const textBody = [
+        `Hi ${params.toName || 'Friend'},`,
+        '',
+        params.isRegenerated
+          ? 'Your NOVA Player access code has been updated. Please use the new code below to sign in:'
+          : 'Your request for NOVA Player has been approved. Use the email and code below to sign in:',
+        '',
+        `Access Code: ${params.code}`,
+        `Email: ${params.toEmail}`,
+        `App Link: ${params.appUrl}`,
+        '',
+        'Note: This code works on 1 device only. Please keep it private.',
+        '',
+        'Thanks,',
+        'NOVA Player',
+      ].join('\n');
+
+      const htmlBody = `
+        <div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#111827;background:#ffffff;padding:24px 16px;line-height:1.6;">
+          <div style="max-width:480px;margin:0 auto;border:1px solid #e5e7eb;border-radius:12px;padding:24px;">
+            <p style="margin:0 0 12px;font-size:15px;">Hi ${safeName},</p>
+            <p style="margin:0 0 18px;font-size:14px;color:#374151;">
+              ${params.isRegenerated ? 'Your NOVA Player access code has been updated. Please use the new code below to sign in (your old code no longer works).' : 'Your request to join NOVA Player has been approved. Use your registered email and the access code below to sign in.'}
+            </p>
+            <div style="background:#f9fafb;border:1px solid #e5e7eb;border-radius:10px;padding:16px;text-align:center;margin:0 0 18px;">
+              <div style="font-size:12px;color:#6b7280;margin-bottom:4px;">Access Code</div>
+              <div style="font-family:'SFMono-Regular',Consolas,monospace;font-size:22px;font-weight:700;letter-spacing:0.08em;color:#111827;">${safeCode}</div>
+            </div>
+            <p style="margin:0 0 16px;font-size:13px;color:#4b5563;">
+              <strong>1-device rule:</strong> This code locks to the first phone or browser you sign in from. Please do not share it.
+            </p>
+            <p style="margin:0 0 20px;font-size:13px;color:#374151;">
+              App link: <a href="${safeUrl}" style="color:#4f46e5;text-decoration:underline;">${safeUrl}</a>
+            </p>
+            <p style="margin:0;font-size:12px;color:#6b7280;border-top:1px solid #f3f4f6;padding-top:14px;">
+              Sent to ${escapeHtml(params.toEmail)} from NOVA Player. If this was in Spam, please mark it "Not spam".
+            </p>
+          </div>
+        </div>
+      `;
+
+      await transporter.sendMail({
+        from: `"NOVA Player" <${user}>`,
+        replyTo: user,
+        to: params.toEmail,
+        subject,
+        text: textBody,
+        html: htmlBody,
+      });
+      return 'sent';
+    } catch (err) {
+      console.error('[Gmail SMTP] Failed to send access code email:', (err as any)?.message || err);
+      return 'failed';
     }
   }
 
-  // Admin Authentication Login Endpoint with Token Generation
+  // Firebase ID token verification via Google public x509 certificates (no IAM needed)
+  let cachedGoogleCerts: Record<string, string> = {};
+  let cachedGoogleCertsExpiry = 0;
+
+  async function getGooglePublicCerts(): Promise<Record<string, string>> {
+    if (Date.now() < cachedGoogleCertsExpiry && Object.keys(cachedGoogleCerts).length > 0) {
+      return cachedGoogleCerts;
+    }
+    return new Promise((resolve, reject) => {
+      https.get(
+        'https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com',
+        { timeout: 6000 },
+        (resp) => {
+          let data = '';
+          resp.on('data', (chunk) => (data += chunk));
+          resp.on('end', () => {
+            try {
+              const parsed = JSON.parse(data) as Record<string, string>;
+              const cc = String(resp.headers['cache-control'] || '');
+              const m = cc.match(/max-age=(\d+)/);
+              const maxAgeSec = m ? Math.max(300, parseInt(m[1], 10)) : 3600;
+              cachedGoogleCerts = parsed;
+              cachedGoogleCertsExpiry = Date.now() + maxAgeSec * 1000;
+              resolve(parsed);
+            } catch (e) {
+              reject(e);
+            }
+          });
+        }
+      ).on('error', reject);
+    });
+  }
+
+  interface VerifiedFirebaseUser {
+    uid: string;
+    email: string;
+    name: string;
+    emailVerified: boolean;
+  }
+
+  async function verifyFirebaseIdToken(idToken: string): Promise<VerifiedFirebaseUser | null> {
+    if (!idToken || typeof idToken !== 'string') return null;
+    const parts = idToken.split('.');
+    if (parts.length !== 3) return null;
+    try {
+      const header = JSON.parse(Buffer.from(parts[0], 'base64url').toString('utf-8'));
+      const payload = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf-8'));
+      if (header?.alg !== 'RS256' || !header?.kid) return null;
+
+      const certs = await getGooglePublicCerts();
+      const cert = certs[header.kid];
+      if (!cert) return null;
+
+      const verifier = crypto.createVerify('RSA-SHA256');
+      verifier.update(`${parts[0]}.${parts[1]}`);
+      verifier.end();
+      const sigValid = verifier.verify(cert, Buffer.from(parts[2], 'base64url'));
+      if (!sigValid) return null;
+
+      const nowSec = Math.floor(Date.now() / 1000);
+      if (payload.aud !== FIREBASE_PROJECT_ID) return null;
+      if (payload.iss !== `https://securetoken.google.com/${FIREBASE_PROJECT_ID}`) return null;
+      if (typeof payload.exp !== 'number' || payload.exp <= nowSec) return null;
+      if (typeof payload.iat !== 'number' || payload.iat > nowSec + 300) return null;
+      if (!payload.sub || typeof payload.sub !== 'string') return null;
+
+      const email = String(payload.email || '').trim().toLowerCase();
+      return {
+        uid: payload.sub,
+        email,
+        name: String(payload.name || email.split('@')[0] || 'Admin'),
+        emailVerified: payload.email_verified === true,
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  interface SessionPayload {
+    role: 'member' | 'admin';
+    sub: string;
+    email: string;
+    name: string;
+    codeVersion?: number;
+    deviceId?: string;
+    exp: number;
+  }
+
+  function signSessionToken(payload: Omit<SessionPayload, 'exp'>, ttlMs = SESSION_MAX_AGE_MS): string {
+    const full: SessionPayload = { ...payload, exp: Date.now() + ttlMs };
+    const encoded = Buffer.from(JSON.stringify(full)).toString('base64url');
+    const sig = crypto.createHmac('sha256', SESSION_SECRET).update(encoded).digest('base64url');
+    return `nv1.${encoded}.${sig}`;
+  }
+
+  function verifySessionToken(token: string): SessionPayload | null {
+    if (!token || !token.startsWith('nv1.')) return null;
+    const parts = token.split('.');
+    if (parts.length !== 3) return null;
+    const [, encoded, sig] = parts;
+    const expectedSig = crypto.createHmac('sha256', SESSION_SECRET).update(encoded).digest('base64url');
+    if (!safeEquals(sig, expectedSig)) return null;
+    try {
+      const payload = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf-8')) as SessionPayload;
+      if (!payload || typeof payload.exp !== 'number' || payload.exp <= Date.now()) return null;
+      if (payload.role !== 'member' && payload.role !== 'admin') return null;
+      if (payload.role === 'member') {
+        const member = memberRegistry[payload.sub];
+        if (!member || member.status !== 'active') return null;
+        if (member.codeVersion !== payload.codeVersion) return null;
+        if (!member.boundDeviceId || member.boundDeviceId !== payload.deviceId) return null;
+      }
+      return payload;
+    } catch {
+      return null;
+    }
+  }
+
+  function parseCookies(req: Request): Record<string, string> {
+    const header = req.headers.cookie;
+    const result: Record<string, string> = {};
+    if (!header) return result;
+    for (const part of header.split(';')) {
+      const idx = part.indexOf('=');
+      if (idx <= 0) continue;
+      const key = part.slice(0, idx).trim();
+      const val = part.slice(idx + 1).trim();
+      try {
+        result[key] = decodeURIComponent(val);
+      } catch {
+        result[key] = val;
+      }
+    }
+    return result;
+  }
+
+  function isHttpsRequest(req: Request): boolean {
+    const proto = String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim();
+    return req.secure || proto === 'https';
+  }
+
+  function setSessionCookie(req: Request, res: Response, token: string) {
+    const maxAgeSec = Math.floor(SESSION_MAX_AGE_MS / 1000);
+    const secure = isHttpsRequest(req);
+    const attrs = [
+      `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}`,
+      'Path=/',
+      `Max-Age=${maxAgeSec}`,
+      'HttpOnly',
+      secure ? 'SameSite=None' : 'SameSite=Lax',
+    ];
+    if (secure) {
+      attrs.push('Secure', 'Partitioned');
+    }
+    res.setHeader('Set-Cookie', attrs.join('; '));
+  }
+
+  function clearSessionCookie(req: Request, res: Response) {
+    const secure = isHttpsRequest(req);
+    const attrs = [
+      `${SESSION_COOKIE_NAME}=`,
+      'Path=/',
+      'Max-Age=0',
+      'HttpOnly',
+      secure ? 'SameSite=None' : 'SameSite=Lax',
+    ];
+    if (secure) {
+      attrs.push('Secure', 'Partitioned');
+    }
+    res.setHeader('Set-Cookie', attrs.join('; '));
+  }
+
+  function extractBearerOrHeaderToken(req: Request): string {
+    const authHeader = req.headers.authorization;
+    if (authHeader && authHeader.startsWith('Bearer ')) {
+      return authHeader.slice(7).trim();
+    }
+    if (req.headers['x-admin-token']) return String(req.headers['x-admin-token']).trim();
+    if (req.headers['x-admin-key']) return String(req.headers['x-admin-key']).trim();
+    if (req.query.admin_token) return String(req.query.admin_token).trim();
+    return '';
+  }
+
+  function extractSessionFromRequest(req: Request): SessionPayload | null {
+    const bearer = extractBearerOrHeaderToken(req);
+    if (bearer && bearer.startsWith('nv1.')) {
+      const s = verifySessionToken(bearer);
+      if (s) return s;
+    }
+    const cookies = parseCookies(req);
+    const cookieToken = cookies[SESSION_COOKIE_NAME];
+    if (cookieToken) {
+      return verifySessionToken(cookieToken);
+    }
+    return null;
+  }
+
+  function isConfiguredAdminSecret(token: string): boolean {
+    if (!token) return false;
+    if (ADMIN_MASTER_PASSWORD && safeEquals(token, ADMIN_MASTER_PASSWORD)) return true;
+    if (ADMIN_PIN && safeEquals(token, ADMIN_PIN)) return true;
+    return false;
+  }
+
+  async function resolveAdminIdentity(req: Request): Promise<{ email: string; name: string; uid: string } | null> {
+    const session = extractSessionFromRequest(req);
+    if (session && session.role === 'admin') {
+      return { email: session.email, name: session.name, uid: session.sub };
+    }
+    const token = extractBearerOrHeaderToken(req);
+    if (isConfiguredAdminSecret(token)) {
+      return { email: ADMIN_OWNER_EMAIL, name: 'Sourav Phukan', uid: 'owner-secret' };
+    }
+    if (token && token.split('.').length === 3) {
+      const fbUser = await verifyFirebaseIdToken(token);
+      if (fbUser && fbUser.emailVerified && fbUser.email === ADMIN_OWNER_EMAIL) {
+        return { email: fbUser.email, name: fbUser.name, uid: fbUser.uid };
+      }
+    }
+    return null;
+  }
+
+  async function requireAdminAuth(req: Request, res: Response, next: () => void) {
+    try {
+      const admin = await resolveAdminIdentity(req);
+      if (admin) {
+        (req as any).adminIdentity = admin;
+        next();
+        return;
+      }
+    } catch {}
+    res.status(401).json({
+      success: false,
+      error: 'Unauthorized: Verified Admin session is required.',
+    });
+  }
+
+  function requireMemberOrAdminSession(req: Request, res: Response, next: () => void) {
+    const session = extractSessionFromRequest(req);
+    if (session) {
+      (req as any).novaSession = session;
+      next();
+      return;
+    }
+    const token = extractBearerOrHeaderToken(req);
+    if (isConfiguredAdminSecret(token)) {
+      next();
+      return;
+    }
+    res.status(401).json({
+      success: false,
+      error: 'Private Access Required: Please sign in with your approved NOVA access code.',
+    });
+  }
+
+  function resolveAppBaseUrl(req: Request): string {
+    const envUrl = (process.env.APP_URL || '').trim();
+    if (envUrl && envUrl.startsWith('http')) return envUrl.replace(/\/$/, '');
+    const proto = isHttpsRequest(req) ? 'https' : 'http';
+    const host = req.headers.host || 'localhost:3000';
+    return `${proto}://${host}`;
+  }
+
+  // ---- Member & Admin Session Endpoints ----
+
+  app.get('/api/auth/session', (req: Request, res: Response) => {
+    const session = extractSessionFromRequest(req);
+    if (!session) {
+      res.status(401).json({ authenticated: false, error: 'No active session' });
+      return;
+    }
+    res.json({
+      authenticated: true,
+      role: session.role,
+      user: {
+        id: session.sub,
+        name: session.name,
+        email: session.email,
+        role: session.role,
+      },
+    });
+  });
+
+  app.post('/api/auth/member-login', (req: Request, res: Response) => {
+    const { email, code, deviceId, deviceLabel } = req.body || {};
+    const cleanEmail = String(email || '').trim().toLowerCase();
+    const cleanCode = String(code || '').trim();
+    const cleanDeviceId = String(deviceId || req.headers['x-device-id'] || '').trim().slice(0, 128);
+    const cleanDeviceLabel = String(deviceLabel || 'Unknown Device').trim().slice(0, 120);
+
+    if (!cleanEmail || !cleanCode) {
+      res.status(400).json({ success: false, error: 'Email and Access Code are required.' });
+      return;
+    }
+    if (!cleanDeviceId || cleanDeviceId.length < 8) {
+      res.status(400).json({ success: false, error: 'Valid device identifier is required.' });
+      return;
+    }
+
+    const member = findMemberByEmail(cleanEmail);
+    if (!member) {
+      res.status(401).json({ success: false, error: 'No approved member found for this email. Please request access first.' });
+      return;
+    }
+    if (member.status !== 'active') {
+      res.status(403).json({ success: false, error: 'Your access has been blocked by the admin.' });
+      return;
+    }
+
+    const valid = verifyAccessCodeHash(cleanCode, member.codeSalt, member.codeHash);
+    if (!valid) {
+      res.status(401).json({ success: false, error: 'Invalid access code. Please check your email for the latest code.' });
+      return;
+    }
+
+    // Strict 1-device lock
+    if (member.boundDeviceId && member.boundDeviceId !== cleanDeviceId) {
+      res.status(403).json({
+        success: false,
+        code: 'DEVICE_LOCKED',
+        error: `This code is already locked to another device (${member.boundDeviceLabel || 'Registered Device'}). Ask the admin to Reset Device if you changed phones.`,
+      });
+      return;
+    }
+
+    const now = Date.now();
+    if (!member.boundDeviceId) {
+      member.boundDeviceId = cleanDeviceId;
+      member.boundDeviceLabel = cleanDeviceLabel;
+      member.deviceBoundAt = now;
+    }
+    member.lastLoginAt = now;
+    member.updatedAtMs = now;
+    saveMemberRegistry();
+
+    const token = signSessionToken({
+      role: 'member',
+      sub: member.id,
+      email: member.email,
+      name: member.name,
+      codeVersion: member.codeVersion,
+      deviceId: cleanDeviceId,
+    });
+    setSessionCookie(req, res, token);
+
+    res.json({
+      success: true,
+      authenticated: true,
+      role: 'member',
+      token,
+      user: {
+        id: member.id,
+        name: member.name,
+        email: member.email,
+        role: 'member',
+        deviceLabel: member.boundDeviceLabel,
+      },
+    });
+  });
+
+  app.post('/api/auth/admin-session', async (req: Request, res: Response) => {
+    const idToken = String(req.body?.idToken || extractBearerOrHeaderToken(req) || '').trim();
+    if (!idToken) {
+      res.status(400).json({ success: false, error: 'Firebase ID token is required.' });
+      return;
+    }
+    const fbUser = await verifyFirebaseIdToken(idToken);
+    if (!fbUser || !fbUser.emailVerified || fbUser.email !== ADMIN_OWNER_EMAIL) {
+      res.status(403).json({
+        success: false,
+        error: 'Only the verified owner account can sign in as Admin.',
+      });
+      return;
+    }
+    const token = signSessionToken({
+      role: 'admin',
+      sub: fbUser.uid,
+      email: fbUser.email,
+      name: fbUser.name,
+    });
+    setSessionCookie(req, res, token);
+    res.json({
+      success: true,
+      authenticated: true,
+      role: 'admin',
+      token,
+      user: {
+        id: fbUser.uid,
+        name: fbUser.name,
+        email: fbUser.email,
+        role: 'admin',
+      },
+    });
+  });
+
+  app.post('/api/auth/logout', (req: Request, res: Response) => {
+    clearSessionCookie(req, res);
+    res.json({ success: true });
+  });
+
+  // Admin password/PIN login (only active if ADMIN_STUDIO_PASSWORD or ADMIN_STUDIO_PIN env secrets are configured)
   app.post('/api/admin/login', (req: Request, res: Response) => {
     const { pin, password } = req.body || {};
     const input = String(password || pin || '').trim();
-    if (input === ADMIN_MASTER_PASSWORD || input === ADMIN_PIN) {
-      const token = generateAdminToken('owner');
+    if (!ADMIN_MASTER_PASSWORD && !ADMIN_PIN) {
+      res.status(403).json({
+        success: false,
+        authorized: false,
+        error: 'Password/PIN login is not configured. Please use Sign in with Google.',
+      });
+      return;
+    }
+    if (isConfiguredAdminSecret(input)) {
+      const token = signSessionToken({
+        role: 'admin',
+        sub: 'owner-secret',
+        email: ADMIN_OWNER_EMAIL,
+        name: 'Sourav Phukan',
+      });
+      setSessionCookie(req, res, token);
       res.json({
         success: true,
         authorized: true,
-        role: 'owner',
+        role: 'admin',
         token,
-        master: input === ADMIN_MASTER_PASSWORD
       });
     } else {
       res.status(401).json({ success: false, authorized: false, error: 'Incorrect Password or PIN' });
     }
   });
 
-  // 1. Get all tracks from Telegram bot channel (with custom overrides applied)
-  app.get(['/api/telegram/tracks', '/api/tracks'], async (req: Request, res: Response) => {
-    const isAdmin = req.query.admin === 'true' || req.query.all === 'true';
+  // ---- Admin Private Member Access Management Endpoints ----
+
+  app.get('/api/admin/access/email-status', requireAdminAuth, (_req: Request, res: Response) => {
+    res.json({
+      success: true,
+      configured: isGmailSmtpConfigured(),
+      senderHint: isGmailSmtpConfigured() ? (process.env.GMAIL_USER || '').trim() : null,
+    });
+  });
+
+  app.get('/api/admin/access/registry', requireAdminAuth, (_req: Request, res: Response) => {
+    res.json({
+      success: true,
+      members: Object.values(memberRegistry).map(sanitizeMemberForAdmin),
+    });
+  });
+
+  app.post('/api/admin/access/sync', requireAdminAuth, (req: Request, res: Response) => {
+    const incoming = Array.isArray(req.body?.members) ? req.body.members : [];
+    const incomingIds = new Set<string>();
+    for (const raw of incoming) {
+      if (!raw?.id || !raw?.email || !raw?.codeHash || !raw?.codeSalt) continue;
+      const id = String(raw.id);
+      incomingIds.add(id);
+      const existing = memberRegistry[id];
+      const incomingVersion = Number(raw.codeVersion || 1);
+      const incomingUpdated = Number(raw.updatedAtMs || Date.now());
+
+      if (!existing) {
+        memberRegistry[id] = {
+          id,
+          name: String(raw.name || 'Member').slice(0, 100),
+          email: String(raw.email).trim().toLowerCase().slice(0, 160),
+          phone: raw.phone ? String(raw.phone).slice(0, 30) : '',
+          status: raw.status === 'blocked' ? 'blocked' : 'active',
+          codeHash: String(raw.codeHash),
+          codeSalt: String(raw.codeSalt),
+          codeHint: String(raw.codeHint || 'NOVA-••••'),
+          codeVersion: incomingVersion,
+          boundDeviceId: raw.boundDeviceId ? String(raw.boundDeviceId) : null,
+          boundDeviceLabel: raw.boundDeviceLabel ? String(raw.boundDeviceLabel) : null,
+          deviceBoundAt: typeof raw.deviceBoundAt === 'number' ? raw.deviceBoundAt : null,
+          lastLoginAt: typeof raw.lastLoginAt === 'number' ? raw.lastLoginAt : null,
+          emailStatus: ['sent', 'failed', 'pending', 'not_configured'].includes(raw.emailStatus)
+            ? raw.emailStatus
+            : 'pending',
+          emailSentAt: typeof raw.emailSentAt === 'number' ? raw.emailSentAt : null,
+          requestId: raw.requestId ? String(raw.requestId) : null,
+          createdAtMs: Number(raw.createdAtMs || Date.now()),
+          updatedAtMs: incomingUpdated,
+        };
+      } else if (incomingVersion > existing.codeVersion || incomingUpdated > existing.updatedAtMs) {
+        const versionChanged = incomingVersion !== existing.codeVersion;
+        memberRegistry[id] = {
+          ...existing,
+          name: String(raw.name || existing.name).slice(0, 100),
+          email: String(raw.email || existing.email).trim().toLowerCase().slice(0, 160),
+          phone: raw.phone !== undefined ? String(raw.phone || '').slice(0, 30) : existing.phone,
+          status: raw.status === 'blocked' ? 'blocked' : 'active',
+          codeHash: String(raw.codeHash),
+          codeSalt: String(raw.codeSalt),
+          codeHint: String(raw.codeHint || existing.codeHint),
+          codeVersion: incomingVersion,
+          boundDeviceId: versionChanged ? (raw.boundDeviceId || null) : (existing.boundDeviceId || raw.boundDeviceId || null),
+          boundDeviceLabel: versionChanged ? (raw.boundDeviceLabel || null) : (existing.boundDeviceLabel || raw.boundDeviceLabel || null),
+          deviceBoundAt: versionChanged ? (raw.deviceBoundAt || null) : (existing.deviceBoundAt || raw.deviceBoundAt || null),
+          lastLoginAt: Math.max(existing.lastLoginAt || 0, Number(raw.lastLoginAt || 0)) || null,
+          emailStatus: ['sent', 'failed', 'pending', 'not_configured'].includes(raw.emailStatus)
+            ? raw.emailStatus
+            : existing.emailStatus,
+          emailSentAt: Math.max(existing.emailSentAt || 0, Number(raw.emailSentAt || 0)) || null,
+          updatedAtMs: Math.max(existing.updatedAtMs, incomingUpdated),
+        };
+      }
+    }
+    saveMemberRegistry();
+    res.json({
+      success: true,
+      members: Object.values(memberRegistry).map(sanitizeMemberForAdmin),
+    });
+  });
+
+  app.post('/api/admin/access/approve', requireAdminAuth, async (req: Request, res: Response) => {
+    const { requestId, name, email, phone } = req.body || {};
+    const cleanEmail = String(email || '').trim().toLowerCase();
+    const cleanName = String(name || cleanEmail.split('@')[0] || 'Friend').trim().slice(0, 100);
+    const cleanPhone = String(phone || '').trim().slice(0, 30);
+
+    if (!cleanEmail || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(cleanEmail)) {
+      res.status(400).json({ success: false, error: 'A valid email address is required.' });
+      return;
+    }
+
+    const existing = findMemberByEmail(cleanEmail);
+    const memberId = existing ? existing.id : `mem_${crypto.randomBytes(8).toString('hex')}`;
+    const codeVersion = existing ? existing.codeVersion + 1 : 1;
+    const rawCode = generateAccessCode();
+    const { hash, salt } = hashAccessCode(rawCode);
+    const hint = maskAccessCode(rawCode);
+
+    const emailStatus = await sendAccessCodeEmail({
+      toEmail: cleanEmail,
+      toName: cleanName,
+      code: rawCode,
+      appUrl: resolveAppBaseUrl(req),
+      isRegenerated: Boolean(existing),
+    });
+    const now = Date.now();
+
+    memberRegistry[memberId] = {
+      id: memberId,
+      name: cleanName,
+      email: cleanEmail,
+      phone: cleanPhone,
+      status: 'active',
+      codeHash: hash,
+      codeSalt: salt,
+      codeHint: hint,
+      codeVersion,
+      boundDeviceId: null,
+      boundDeviceLabel: null,
+      deviceBoundAt: null,
+      lastLoginAt: existing?.lastLoginAt || null,
+      emailStatus,
+      emailSentAt: emailStatus === 'sent' ? now : (existing?.emailSentAt || null),
+      requestId: requestId ? String(requestId) : (existing?.requestId || null),
+      createdAtMs: existing?.createdAtMs || now,
+      updatedAtMs: now,
+    };
+    saveMemberRegistry();
+
+    res.json({
+      success: true,
+      member: {
+        ...sanitizeMemberForAdmin(memberRegistry[memberId]),
+        codeHash: hash,
+        codeSalt: salt,
+      },
+      emailStatus,
+      // Only return one-time plaintext code when SMTP email wasn't delivered so Admin can copy/share manually
+      manualCode: emailStatus === 'sent' ? null : rawCode,
+    });
+  });
+
+  app.post('/api/admin/access/regenerate', requireAdminAuth, async (req: Request, res: Response) => {
+    const { memberId, email, name } = req.body || {};
+    let member = memberId ? memberRegistry[String(memberId)] : null;
+    if (!member && email) member = findMemberByEmail(String(email));
+    if (!member) {
+      res.status(404).json({ success: false, error: 'Member not found in server registry. Please sync members first.' });
+      return;
+    }
+
+    const rawCode = generateAccessCode();
+    const { hash, salt } = hashAccessCode(rawCode);
+    const hint = maskAccessCode(rawCode);
+    const emailStatus = await sendAccessCodeEmail({
+      toEmail: member.email,
+      toName: String(name || member.name),
+      code: rawCode,
+      appUrl: resolveAppBaseUrl(req),
+      isRegenerated: true,
+    });
+    const now = Date.now();
+
+    member.codeHash = hash;
+    member.codeSalt = salt;
+    member.codeHint = hint;
+    member.codeVersion += 1;
+    member.boundDeviceId = null;
+    member.boundDeviceLabel = null;
+    member.deviceBoundAt = null;
+    member.emailStatus = emailStatus;
+    if (emailStatus === 'sent') member.emailSentAt = now;
+    member.updatedAtMs = now;
+    saveMemberRegistry();
+
+    res.json({
+      success: true,
+      member: {
+        ...sanitizeMemberForAdmin(member),
+        codeHash: hash,
+        codeSalt: salt,
+      },
+      emailStatus,
+      manualCode: emailStatus === 'sent' ? null : rawCode,
+    });
+  });
+
+  app.post('/api/admin/access/reset-device', requireAdminAuth, (req: Request, res: Response) => {
+    const { memberId } = req.body || {};
+    const member = memberId ? memberRegistry[String(memberId)] : null;
+    if (!member) {
+      res.status(404).json({ success: false, error: 'Member not found.' });
+      return;
+    }
+    member.boundDeviceId = null;
+    member.boundDeviceLabel = null;
+    member.deviceBoundAt = null;
+    member.codeVersion += 1;
+    member.updatedAtMs = Date.now();
+    saveMemberRegistry();
+    res.json({
+      success: true,
+      member: {
+        ...sanitizeMemberForAdmin(member),
+        codeHash: member.codeHash,
+        codeSalt: member.codeSalt,
+      },
+    });
+  });
+
+  app.post('/api/admin/access/set-status', requireAdminAuth, (req: Request, res: Response) => {
+    const { memberId, status } = req.body || {};
+    const member = memberId ? memberRegistry[String(memberId)] : null;
+    if (!member) {
+      res.status(404).json({ success: false, error: 'Member not found.' });
+      return;
+    }
+    if (status !== 'active' && status !== 'blocked') {
+      res.status(400).json({ success: false, error: 'Status must be active or blocked.' });
+      return;
+    }
+    member.status = status;
+    if (status === 'blocked') {
+      member.codeVersion += 1;
+    }
+    member.updatedAtMs = Date.now();
+    saveMemberRegistry();
+    res.json({
+      success: true,
+      member: {
+        ...sanitizeMemberForAdmin(member),
+        codeHash: member.codeHash,
+        codeSalt: member.codeSalt,
+      },
+    });
+  });
+
+  app.delete('/api/admin/access/member/:id', requireAdminAuth, (req: Request, res: Response) => {
+    const id = String(req.params.id || '');
+    if (memberRegistry[id]) {
+      delete memberRegistry[id];
+      saveMemberRegistry();
+    }
+    res.json({ success: true });
+  });
+
+  // 1. Get all tracks from Telegram bot channel (protected for approved members & admin)
+  app.get(['/api/telegram/tracks', '/api/tracks'], requireMemberOrAdminSession, async (req: Request, res: Response) => {
+    const session = (req as any).novaSession as SessionPayload | undefined;
+    const isAdminReq = Boolean(
+      (req.query.admin === 'true' || req.query.all === 'true') &&
+      ((session && session.role === 'admin') || isConfiguredAdminSecret(extractBearerOrHeaderToken(req)))
+    );
 
     // Check for any new updates in background (non-blocking)
     fetchTelegramUpdates().catch(() => {});
@@ -1141,7 +2116,7 @@ async function startServer() {
     });
 
     // If regular user, filter out hidden tracks
-    if (!isAdmin) {
+    if (!isAdminReq) {
       finalizedTracks = finalizedTracks.filter(t => !t.isHidden);
     }
 
@@ -1155,10 +2130,31 @@ async function startServer() {
     });
   });
 
-  // Manual or automatic sync trigger
+  // Manual or automatic sync trigger (validates & persists updated bot token if supplied)
   app.post('/api/telegram/sync', async (req: Request, res: Response) => {
-    const customToken = req.body?.botToken || req.query.bot_token as string;
-    await fetchTelegramUpdates(customToken, true);
+    const customToken = typeof req.body?.botToken === 'string' ? req.body.botToken.trim() : (typeof req.query.bot_token === 'string' ? req.query.bot_token.trim() : '');
+    const customChannel = typeof req.body?.channelId === 'string' ? req.body.channelId.trim() : '';
+
+    let tokenValid: boolean | undefined;
+    if (customToken && customToken.includes(':') && !customToken.includes('8846538187') && !customToken.includes('8717270921')) {
+      try {
+        const { statusCode, body } = await httpsGetJson(`https://api.telegram.org/bot${customToken}/getMe`, 6000);
+        if (statusCode === 200 && body?.ok) {
+          tokenValid = true;
+          telegramTokenStatus = 'ok';
+          TELEGRAM_BOT_TOKEN = customToken;
+          if (customChannel) TELEGRAM_CHANNEL_ID = customChannel;
+          try {
+            fs.writeFileSync(TELEGRAM_CONFIG_FILE, JSON.stringify({ botToken: TELEGRAM_BOT_TOKEN, channelId: TELEGRAM_CHANNEL_ID, updatedAt: Date.now() }, null, 2));
+          } catch {}
+        } else if (statusCode === 401) {
+          tokenValid = false;
+          telegramTokenStatus = 'unauthorized';
+        }
+      } catch {}
+    }
+
+    await fetchTelegramUpdates(customToken || TELEGRAM_BOT_TOKEN, true);
     const finalizedTracks = dynamicTracks.map(t => {
       const track = applyTrackOverrides(t);
       const p = track.filePath || (track.fileId && filePathCache[track.fileId]);
@@ -1169,6 +2165,8 @@ async function startServer() {
     });
     res.json({
       success: true,
+      tokenValid,
+      telegramTokenStatus,
       count: dynamicTracks.length,
       tracks: finalizedTracks,
     });
@@ -1231,7 +2229,7 @@ async function startServer() {
   });
 
   // Admin Members & Users Settings Endpoints
-  app.get('/api/admin/members', (req: Request, res: Response) => {
+  app.get('/api/admin/members', requireAdminAuth, (req: Request, res: Response) => {
     res.json({
       success: true,
       members: currentMembers
@@ -1290,7 +2288,7 @@ async function startServer() {
   });
 
   // Admin Stats Overview (Track count, Cache disk usage, Active status)
-  app.get('/api/admin/stats', (req: Request, res: Response) => {
+  app.get('/api/admin/stats', requireAdminAuth, (req: Request, res: Response) => {
     let cacheFilesCount = 0;
     let cacheTotalBytes = 0;
     try {
@@ -1510,7 +2508,7 @@ async function startServer() {
       id: 'user_sourav',
       name: 'Sourav Phukan',
       email: 'souravphukan36@gmail.com',
-      passwordHash: crypto.createHash('sha256').update('2620260095').digest('hex'),
+      passwordHash: '',
       avatarUrl: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=200&auto=format&fit=crop&q=80',
       favorites: ['tg-anuv-arz-kiya-hai', 'tg-local-train-aaoge-tum-kabhi', 'tg-local-train-choo-lo'],
       playlistsCount: 3,
@@ -1546,16 +2544,17 @@ async function startServer() {
     const existing = Object.values(registeredUsers).find(u => u.email.toLowerCase() === userKey || u.name.toLowerCase() === userKey);
 
     if (existing) {
-      if (existing.passwordHash === hashed || passInput === '2620260095') {
+      if (existing.passwordHash && safeEquals(existing.passwordHash, hashed)) {
         existing.lastActive = Date.now();
         saveUsers();
         const { passwordHash, ...safeProfile } = existing;
-        res.json({ success: true, user: safeProfile, token: `token_${existing.id}_${Date.now()}` });
+        res.json({ success: true, user: safeProfile });
       } else {
-        res.status(401).json({ success: false, error: 'Invalid password' });
+        res.status(401).json({ success: false, error: 'Please sign in using your approved Access Code.' });
       }
     } else {
-      // Auto-register listener on first login for smooth onboarding
+      res.status(403).json({ success: false, error: 'Private app: request an access code to join.' });
+      return;
       const newId = `user_${Date.now()}`;
       const newUser: UserProfile = {
         id: newId,
@@ -1888,12 +2887,16 @@ async function startServer() {
 
   // 2. High-speed Audio Stream Proxy with Non-Blocking Caching & Zero-Latency Range support
   app.all('/api/telegram/audio', async (req: Request, res: Response) => {
+    setSafeCorsHeaders(req, res);
     if (req.method === 'OPTIONS') {
-      res.setHeader('Access-Control-Allow-Origin', '*');
-      res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS');
-      res.setHeader('Access-Control-Allow-Headers', 'Origin, X-Requested-With, Content-Type, Accept, Range');
-      res.setHeader('Access-Control-Expose-Headers', 'Content-Range, Content-Length, Accept-Ranges');
       res.sendStatus(200);
+      return;
+    }
+
+    const activeSession = extractSessionFromRequest(req);
+    const adminKey = extractBearerOrHeaderToken(req);
+    if (!activeSession && !isConfiguredAdminSecret(adminKey)) {
+      res.status(401).send('Private access required');
       return;
     }
 
@@ -1915,11 +2918,8 @@ async function startServer() {
 
         res.setHeader('Content-Type', cached.contentType);
         res.setHeader('Accept-Ranges', 'bytes');
-        res.setHeader('Access-Control-Allow-Origin', '*');
-        res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS');
-        res.setHeader('Access-Control-Allow-Headers', 'Origin, X-Requested-With, Content-Type, Accept, Range');
-        res.setHeader('Access-Control-Expose-Headers', 'Content-Range, Content-Length, Accept-Ranges');
-        res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+        setSafeCorsHeaders(req, res);
+        res.setHeader('Cache-Control', 'private, max-age=3600');
         res.setHeader('X-Cache-Status', 'HIT-DISK');
 
         if (req.method === 'HEAD') {
@@ -2007,56 +3007,71 @@ async function startServer() {
       };
       activeAudioDownloads.set(cacheKey, active);
 
+      const notifyClientsReady = (act: ActiveAudioDownload) => {
+        for (const client of act.clients) {
+          if (client.headersSent || client.writableEnded) continue;
+          client.setHeader('Content-Type', act.contentType || contentType);
+          client.setHeader('Accept-Ranges', 'bytes');
+          setSafeCorsHeaders(client.req as Request, client);
+          client.setHeader('Cache-Control', 'private, max-age=3600');
+          client.setHeader('X-Cache-Status', 'MISS-STREAMING');
+          if (act.contentLength > 0) {
+            client.setHeader('Content-Length', act.contentLength);
+          }
+          if (client.req.method === 'HEAD') {
+            client.status(200).end();
+            act.clients.delete(client);
+          }
+        }
+      };
+
+      const failClients = (act: ActiveAudioDownload, code: number, msg: string) => {
+        act.failed = true;
+        try { act.writeStream.close(); } catch {}
+        try { fs.unlinkSync(tempPath); } catch {}
+        activeAudioDownloads.delete(cacheKey);
+        for (const client of act.clients) {
+          if (!client.headersSent && !client.writableEnded) {
+            client.status(code).send(msg);
+          } else if (!client.writableEnded) {
+            try { client.end(); } catch {}
+          }
+        }
+        act.clients.clear();
+      };
+
       const startDownload = (pathToUse: string, isRetry = false) => {
         const telegramFileUrl = `https://api.telegram.org/file/bot${TELEGRAM_BOT_TOKEN}/${pathToUse}`;
-        const reqTg = https.get(telegramFileUrl, (tgRes) => {
+        const reqTg = https.get(telegramFileUrl, { agent: telegramHttpsAgent }, (tgRes) => {
           const statusCode = tgRes.statusCode || 200;
+          if (statusCode === 401) {
+            telegramTokenStatus = 'unauthorized';
+            console.warn('[Audio Stream] Telegram Bot Token rejected (HTTP 401). Update token in Cloud Settings or TELEGRAM_BOT_TOKEN env.');
+            tgRes.resume();
+            failClients(active!, 401, 'Telegram Bot Token unauthorized (401)');
+            return;
+          }
           if (statusCode >= 400) {
             console.warn(`[Audio Stream] Telegram CDN responded with HTTP ${statusCode} for path: ${pathToUse}`);
-            // If path was stale (e.g. Telegram rotated CDN cache), re-resolve with forceFresh=true
+            tgRes.resume();
             if (!isRetry && fileId) {
-              console.log(`[Audio Stream] Attempting fresh getFile resolution for fileId: ${fileId}`);
               resolveTelegramFilePath(fileId, true).then((freshPath) => {
                 if (freshPath && freshPath !== pathToUse) {
-                  console.log(`[Audio Stream] Retrying with fresh path: ${freshPath}`);
                   startDownload(freshPath, true);
                 } else {
-                  active!.failed = true;
-                  try { active!.writeStream.close(); } catch {}
-                  try { fs.unlinkSync(tempPath); } catch {}
-                  activeAudioDownloads.delete(cacheKey);
-                  for (const client of active!.clients) {
-                    if (!client.headersSent) {
-                      client.status(statusCode).send('Audio stream not available');
-                    }
-                  }
+                  failClients(active!, statusCode, 'Audio stream not available');
                 }
               }).catch(() => {
-                active!.failed = true;
-                try { active!.writeStream.close(); } catch {}
-                try { fs.unlinkSync(tempPath); } catch {}
-                activeAudioDownloads.delete(cacheKey);
-                for (const client of active!.clients) {
-                  if (!client.headersSent) {
-                    client.status(statusCode).send('Audio stream not available');
-                  }
-                }
+                failClients(active!, statusCode, 'Audio stream not available');
               });
               return;
             }
 
-            active!.failed = true;
-            try { active!.writeStream.close(); } catch {}
-            try { fs.unlinkSync(tempPath); } catch {}
-            activeAudioDownloads.delete(cacheKey);
-            for (const client of active!.clients) {
-              if (!client.headersSent) {
-                client.status(statusCode).send('Audio stream not available');
-              }
-            }
+            failClients(active!, statusCode, 'Audio stream not available');
             return;
           }
 
+          telegramTokenStatus = 'ok';
           if (tgRes.headers['content-length']) {
             active!.contentLength = parseInt(tgRes.headers['content-length'] as string, 10);
           }
@@ -2064,15 +3079,14 @@ async function startServer() {
             active!.contentType = tgRes.headers['content-type'];
           }
 
-          // Flowing mode: Never gets paused by browser buffer stalls
+          notifyClientsReady(active!);
+
           tgRes.on('data', (chunk: Buffer) => {
             active!.totalBytes += chunk.length;
             try { active!.writeStream.write(chunk); } catch {}
-            // Retain first 5MB in memory for instant delivery to any parallel client requests
             if (active!.totalBytes < 5 * 1024 * 1024) {
               active!.chunks.push(chunk);
             }
-            // Broadcast in real-time to active listeners
             for (const client of active!.clients) {
               if (!client.writableEnded) {
                 try { client.write(chunk); } catch {}
@@ -2099,45 +3113,40 @@ async function startServer() {
 
           tgRes.on('error', (err) => {
             console.warn('[Audio Stream] Telegram download error:', err);
-            active!.failed = true;
-            try { active!.writeStream.close(); } catch {}
-            try { fs.unlinkSync(tempPath); } catch {}
-            activeAudioDownloads.delete(cacheKey);
+            failClients(active!, 502, 'Upstream audio error');
           });
         });
 
         reqTg.on('error', (err) => {
           console.warn('[Audio Stream] Telegram request error:', err);
-          active!.failed = true;
-          try { active!.writeStream.close(); } catch {}
-          try { fs.unlinkSync(tempPath); } catch {}
-          activeAudioDownloads.delete(cacheKey);
+          failClients(active!, 502, 'Upstream audio error');
         });
       };
 
+      active.clients.add(res);
+      res.on('close', () => {
+        active?.clients.delete(res);
+      });
       startDownload(filePath);
+      return;
     }
 
-    // Deliver audio to current response
+    // Join existing active download
     res.setHeader('Content-Type', active.contentType || contentType);
     res.setHeader('Accept-Ranges', 'bytes');
-    res.setHeader('Access-Control-Allow-Origin', '*');
-    res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'Origin, X-Requested-With, Content-Type, Accept, Range');
-    res.setHeader('Access-Control-Expose-Headers', 'Content-Range, Content-Length, Accept-Ranges');
-    res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+    setSafeCorsHeaders(req, res);
+    res.setHeader('Cache-Control', 'private, max-age=3600');
     res.setHeader('X-Cache-Status', 'MISS-STREAMING');
 
     if (active.contentLength > 0) {
       res.setHeader('Content-Length', active.contentLength);
     }
 
-    if (req.method === 'HEAD') {
+    if (req.method === 'HEAD' && active.chunks.length > 0) {
       res.status(200).end();
       return;
     }
 
-    // Flush any already downloaded chunks immediately
     if (active.chunks.length > 0) {
       for (const chunk of active.chunks) {
         if (!res.writableEnded) {
@@ -2151,11 +3160,9 @@ async function startServer() {
       return;
     }
 
-    // Subscribe to live incoming chunks
     active.clients.add(res);
     res.on('close', () => {
       active?.clients.delete(res);
-      // Background download continues uninterrupted!
     });
   });
 
@@ -2188,8 +3195,8 @@ async function startServer() {
     'AAMCBQADIQUABNMmLkoAAytqqD9DzXNipCMghwHw5QWvrvY2SgACXiEAAk4ySFW2JA0cD87dSgEAB20AAz0E': 'muntazir.jpg',
   };
 
-  // 3. Image Proxy for Telegram Track Thumbnails / Album Covers (Memory + Disk Cached)
-  app.get('/api/telegram/image', async (req: Request, res: Response) => {
+  // 3. Image Proxy for Telegram Track Thumbnails / Album Covers (Memory + Disk Cached, Auth Guarded)
+  app.get('/api/telegram/image', requireMemberOrAdminSession, async (req: Request, res: Response) => {
     const fileId = req.query.file_id as string;
     if (!fileId) {
       res.status(400).send('Missing file_id');
@@ -2200,8 +3207,8 @@ async function startServer() {
     if (imageMemoryCache.has(fileId)) {
       const cached = imageMemoryCache.get(fileId)!;
       res.setHeader('Content-Type', cached.mimeType);
-      res.setHeader('Cache-Control', 'public, max-age=604800, immutable');
-      res.setHeader('Access-Control-Allow-Origin', '*');
+      res.setHeader('Cache-Control', 'private, max-age=86400');
+      setSafeCorsHeaders(req, res);
       res.send(cached.buffer);
       return;
     }
@@ -2215,8 +3222,8 @@ async function startServer() {
           const mimeType = 'image/jpeg';
           imageMemoryCache.set(fileId, { buffer, mimeType });
           res.setHeader('Content-Type', mimeType);
-          res.setHeader('Cache-Control', 'public, max-age=604800, immutable');
-          res.setHeader('Access-Control-Allow-Origin', '*');
+          res.setHeader('Cache-Control', 'private, max-age=86400');
+          setSafeCorsHeaders(req, res);
           res.send(buffer);
           return;
         } catch {}
@@ -2231,8 +3238,8 @@ async function startServer() {
         const mimeType = 'image/jpeg';
         imageMemoryCache.set(fileId, { buffer, mimeType });
         res.setHeader('Content-Type', mimeType);
-        res.setHeader('Cache-Control', 'public, max-age=604800, immutable');
-        res.setHeader('Access-Control-Allow-Origin', '*');
+        res.setHeader('Cache-Control', 'private, max-age=86400');
+        setSafeCorsHeaders(req, res);
         res.send(buffer);
         return;
       } catch {}
@@ -2279,9 +3286,8 @@ async function startServer() {
           }
 
           res.setHeader('Content-Type', mimeType);
-          res.setHeader('Cache-Control', 'public, max-age=604800, immutable');
-          res.setHeader('Access-Control-Allow-Origin', '*');
-          res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS');
+          res.setHeader('Cache-Control', 'private, max-age=86400');
+          setSafeCorsHeaders(req, res);
 
           const chunks: Buffer[] = [];
           tgRes.on('data', (c) => chunks.push(c));
@@ -2310,105 +3316,118 @@ async function startServer() {
     }
   });
 
-  // Standalone Private Admin Website Route (/admin)
-  // This serves the independent admin.html portal directly to avoid any browser 404/SPA route conflicts
-  app.get(['/admin', '/admin/'], (req: Request, res: Response) => {
-    const adminPath = path.join(process.cwd(), 'admin.html');
-    const distAdminPath = path.join(process.cwd(), 'dist', 'admin.html');
-    const publicAdminPath = path.join(process.cwd(), 'public', 'admin.html');
-    if (fs.existsSync(adminPath)) {
-      res.sendFile(adminPath);
-    } else if (fs.existsSync(distAdminPath)) {
-      res.sendFile(distAdminPath);
-    } else if (fs.existsSync(publicAdminPath)) {
-      res.sendFile(publicAdminPath);
-    } else {
-      res.redirect('/?page=admin');
-    }
-  });
-
+  // Unified React SPA handles both player (/) and Firebase-powered Admin Console (/admin)
   // Vite middleware setup (development vs production)
   if (process.env.NODE_ENV !== 'production') {
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: 'spa',
     });
+    app.get(['/admin', '/admin/', '/admin.html'], async (req: Request, res: Response, next) => {
+      try {
+        const indexPath = path.join(process.cwd(), 'index.html');
+        const rawHtml = fs.readFileSync(indexPath, 'utf-8');
+        const html = await vite.transformIndexHtml(req.originalUrl, rawHtml);
+        res.status(200).set({ 'Content-Type': 'text/html' }).end(html);
+      } catch (e) {
+        next(e);
+      }
+    });
     app.use(vite.middlewares);
   } else {
     const distPath = path.join(process.cwd(), 'dist');
+    app.get(['/admin', '/admin/', '/admin.html'], (_req: Request, res: Response) => {
+      res.sendFile(path.join(distPath, 'index.html'));
+    });
     app.use(express.static(distPath));
     app.get('*', (req: Request, res: Response) => {
       res.sendFile(path.join(distPath, 'index.html'));
     });
   }
 
-  // Spotify-grade background pre-caching: downloads and warms all channel audio to local SSD at 0.05s playback speed
+  // Spotify-grade background pre-caching: warms core featured tracks safely without flooding Telegram sockets
+  let isPreCaching = false;
   async function preCacheAllTracks() {
-    console.log(`[Ultra-Fast Cache] Starting parallel pre-caching for ${dynamicTracks.length} tracks...`);
-    // Run up to 4 parallel downloads at once for maximum speed
-    const queue = [...dynamicTracks];
-    const worker = async () => {
-      while (queue.length > 0) {
-        const track = queue.shift();
-        if (!track) break;
-        try {
-          const existingCache = findAudioCacheFile(track.fileId, track.filePath);
-          if (existingCache && fs.existsSync(existingCache.path)) {
-            continue;
-          }
-          const cachedAudio = getAudioCachePath(track.fileId, track.filePath);
-          if (!fs.existsSync(cachedAudio)) {
-            let filePath = track.filePath;
-            if (!filePath && track.fileId) {
-              filePath = await resolveTelegramFilePath(track.fileId) || '';
+    if (isPreCaching) return;
+    isPreCaching = true;
+    try {
+      const targetTracks = dynamicTracks.slice(0, 16);
+      console.log(`[Ultra-Fast Cache] Checking pre-cache for ${targetTracks.length} priority tracks...`);
+      const queue = [...targetTracks];
+      const worker = async () => {
+        while (queue.length > 0) {
+          const track = queue.shift();
+          if (!track || !track.fileId) continue;
+          try {
+            const existingCache = findAudioCacheFile(track.fileId, track.filePath);
+            if (existingCache && fs.existsSync(existingCache.path)) {
+              continue;
             }
-            if (filePath) {
-              const telegramFileUrl = `https://api.telegram.org/file/bot${TELEGRAM_BOT_TOKEN}/${filePath}`;
-              const tempPath = `${cachedAudio}.tmp.${Date.now()}`;
-              await new Promise<void>((resolve) => {
-                https.get(telegramFileUrl, (tgRes) => {
-                  if (tgRes.statusCode === 200) {
-                    const ws = fs.createWriteStream(tempPath);
-                    tgRes.pipe(ws);
-                    ws.on('finish', () => {
-                      fs.rename(tempPath, cachedAudio, () => {
-                        console.log(`[Ultra-Fast Cache] ⚡ Cached 0.05s track: "${track.title}" by ${track.artist}`);
+            const cachedAudio = getAudioCachePath(track.fileId, track.filePath);
+            if (!fs.existsSync(cachedAudio)) {
+              let filePath = track.filePath || filePathCache[track.fileId];
+              if (!filePath && track.fileId) {
+                filePath = (await resolveTelegramFilePath(track.fileId)) || '';
+              }
+              if (filePath) {
+                const telegramFileUrl = `https://api.telegram.org/file/bot${TELEGRAM_BOT_TOKEN}/${filePath}`;
+                const tempPath = `${cachedAudio}.tmp.${Date.now()}`;
+                await new Promise<void>((resolve) => {
+                  const req = https.get(telegramFileUrl, { agent: telegramHttpsAgent, timeout: 15000 }, (tgRes) => {
+                    if (tgRes.statusCode === 200) {
+                      const ws = fs.createWriteStream(tempPath);
+                      tgRes.pipe(ws);
+                      ws.on('finish', () => {
+                        fs.rename(tempPath, cachedAudio, () => {
+                          console.log(`[Ultra-Fast Cache] ⚡ Cached track: "${track.title}" by ${track.artist}`);
+                          resolve();
+                        });
+                      });
+                      ws.on('error', () => {
+                        try { fs.unlinkSync(tempPath); } catch {}
                         resolve();
                       });
-                    });
-                    ws.on('error', () => {
-                      try { fs.unlinkSync(tempPath); } catch {}
+                    } else {
                       resolve();
-                    });
-                  } else {
+                    }
+                  });
+                  req.on('timeout', () => {
+                    req.destroy();
                     resolve();
-                  }
-                }).on('error', () => resolve());
-              });
+                  });
+                  req.on('error', () => resolve());
+                });
+              }
             }
+          } catch {
+            // quiet fallback
           }
-        } catch {
-          // quiet fallback
+          await new Promise((r) => setTimeout(r, 120));
         }
-      }
-    };
+      };
 
-    await Promise.all([worker(), worker(), worker(), worker()]);
-    console.log(`[Ultra-Fast Cache] Pre-caching batch finished! All songs now primed for zero-second playback.`);
+      await Promise.all([worker(), worker()]);
+      console.log(`[Ultra-Fast Cache] Priority pre-caching finished! Remaining vault tracks stream on-demand with disk cache.`);
+    } finally {
+      isPreCaching = false;
+    }
   }
 
   // Periodic background check for Telegram bot updates (every 60s)
   setInterval(() => {
-    fetchTelegramUpdates().then(() => preCacheAllTracks()).catch(() => {});
+    fetchTelegramUpdates().catch(() => {});
   }, 60000);
-  fetchTelegramUpdates().then(() => preCacheAllTracks()).catch(() => {});
 
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`NOVA Player server running on http://0.0.0.0:${PORT}`);
-    // Deep scan channel vault on startup to ensure all uploaded songs from Telegram are always present
     setTimeout(() => {
-      deepScanChannelVault().then(() => preCacheAllTracks()).catch(() => {});
-    }, 2000);
+      fetchTelegramUpdates()
+        .then(() => preCacheAllTracks())
+        .catch(() => {});
+      if (dynamicTracks.length < 20) {
+        deepScanChannelVault().catch(() => {});
+      }
+    }, 1500);
   });
 }
 

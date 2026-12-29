@@ -44,6 +44,17 @@ import {
   Disc,
   FolderOpen
 } from 'lucide-react';
+import { onAuthStateChanged } from 'firebase/auth';
+import { auth, ADMIN_OWNER_EMAIL } from '../lib/firebase';
+import {
+  signInAdminWithGoogle,
+  exchangeAdminFirebaseToken,
+  getAuthHeaders,
+  setInMemorySessionToken,
+  logoutSession,
+  checkCurrentSession,
+} from '../services/memberAuthService';
+import { AdminMembersPanel } from './AdminMembersPanel';
 import { Track } from '../types';
 
 interface AdminStats {
@@ -87,10 +98,9 @@ interface AdminWebPortalProps {
 const ALPHABETS = ['ALL', ...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('')];
 
 export const AdminWebPortal: React.FC<AdminWebPortalProps> = ({ onBackToApp }) => {
-  // Auth state
-  const [isAuthenticated, setIsAuthenticated] = useState<boolean>(() => {
-    return localStorage.getItem('nova_admin_auth') === 'true' || sessionStorage.getItem('nova_studio_auth') === 'true';
-  });
+  // Auth state (verified against real server session & Firebase Auth)
+  const [isAuthenticated, setIsAuthenticated] = useState<boolean>(false);
+  const [firebaseAdminReady, setFirebaseAdminReady] = useState<boolean>(false);
   const [pinInput, setPinInput] = useState<string>('');
   const [authError, setAuthError] = useState<string | null>(null);
   const [isAuthenticating, setIsAuthenticating] = useState<boolean>(false);
@@ -175,11 +185,12 @@ export const AdminWebPortal: React.FC<AdminWebPortalProps> = ({ onBackToApp }) =
   const loadAdminData = async () => {
     setIsLoading(true);
     try {
+      const authHeaders = getAuthHeaders();
       const [tracksRes, statsRes, annRes, usersRes] = await Promise.all([
-        fetch('/api/telegram/tracks?admin=true'),
-        fetch('/api/admin/stats'),
+        fetch('/api/telegram/tracks?admin=true', { credentials: 'include', headers: authHeaders }),
+        fetch('/api/admin/stats', { credentials: 'include', headers: authHeaders }),
         fetch('/api/announcement'),
-        fetch('/api/admin/users').catch(() => null)
+        fetch('/api/admin/users', { credentials: 'include', headers: authHeaders }).catch(() => null)
       ]);
 
       if (tracksRes && tracksRes.ok) {
@@ -211,6 +222,32 @@ export const AdminWebPortal: React.FC<AdminWebPortalProps> = ({ onBackToApp }) =
       setIsLoading(false);
     }
   };
+
+  useEffect(() => {
+    const unsub = onAuthStateChanged(auth, async (fbUser) => {
+      if (
+        fbUser &&
+        fbUser.emailVerified &&
+        fbUser.email?.toLowerCase() === ADMIN_OWNER_EMAIL
+      ) {
+        setFirebaseAdminReady(true);
+        try {
+          await exchangeAdminFirebaseToken();
+          setIsAuthenticated(true);
+        } catch {}
+      } else {
+        setFirebaseAdminReady(false);
+      }
+    });
+
+    checkCurrentSession().then((session) => {
+      if (session && session.role === 'admin') {
+        setIsAuthenticated(true);
+      }
+    }).catch(() => {});
+
+    return () => unsub();
+  }, []);
 
   useEffect(() => {
     if (isAuthenticated) {
@@ -265,17 +302,17 @@ export const AdminWebPortal: React.FC<AdminWebPortalProps> = ({ onBackToApp }) =
     try {
       const res = await fetch('/api/admin/login', {
         method: 'POST',
+        credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ pin: pinInput.trim() }),
       });
 
       const data = await res.json();
       if (res.ok && data.authorized) {
+        if (data.token) setInMemorySessionToken(data.token);
         setIsAuthenticated(true);
-        localStorage.setItem('nova_admin_auth', 'true');
-        sessionStorage.setItem('nova_studio_auth', 'true');
       } else {
-        setAuthError(data.error || 'Invalid Admin Password / PIN. Master: 2620260095 or PIN: 7788');
+        setAuthError(data.error || 'Invalid Admin Password / PIN. You can also sign in with Google.');
       }
     } catch {
       setAuthError('Connection error. Could not verify credentials.');
@@ -284,27 +321,19 @@ export const AdminWebPortal: React.FC<AdminWebPortalProps> = ({ onBackToApp }) =
     }
   };
 
-  const handleBiometricAuth = async () => {
+  const handleGoogleAdminLogin = async () => {
     setIsAuthenticating(true);
     setAuthError(null);
-
-    // Fast biometric verification
     try {
-      const res = await fetch('/api/admin/login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ password: '2620260095' }),
-      });
-      const data = await res.json();
-      if (res.ok && data.authorized) {
-        setIsAuthenticated(true);
-        localStorage.setItem('nova_admin_auth', 'true');
-        sessionStorage.setItem('nova_studio_auth', 'true');
-      } else {
-        setAuthError('Biometric verification failed. Please enter Master Password.');
-      }
-    } catch {
-      setAuthError('Biometric login connection error.');
+      await signInAdminWithGoogle();
+      setFirebaseAdminReady(true);
+      setIsAuthenticated(true);
+    } catch (err) {
+      setAuthError(
+        err instanceof Error
+          ? err.message
+          : 'Google sign-in failed. Please use the owner account.'
+      );
     } finally {
       setIsAuthenticating(false);
     }
@@ -313,7 +342,7 @@ export const AdminWebPortal: React.FC<AdminWebPortalProps> = ({ onBackToApp }) =
   const handleSyncTelegram = async () => {
     setIsSyncing(true);
     try {
-      const res = await fetch('/api/telegram/sync', { method: 'POST' });
+      const res = await fetch('/api/telegram/sync', { method: 'POST', credentials: 'include', headers: getAuthHeaders() });
       if (res.ok) {
         await loadAdminData();
       }
@@ -362,7 +391,8 @@ export const AdminWebPortal: React.FC<AdminWebPortalProps> = ({ onBackToApp }) =
       try {
         const res = await fetch('/api/admin/upload-image', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          credentials: 'include',
+          headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
           body: JSON.stringify({
             dataUrl: reader.result as string,
             filename: file.name,
@@ -412,7 +442,8 @@ export const AdminWebPortal: React.FC<AdminWebPortalProps> = ({ onBackToApp }) =
     try {
       const res = await fetch('/api/tracks/metadata/update', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({
           trackId: editingTrack.id,
           title: editTitle.trim(),
@@ -452,7 +483,7 @@ export const AdminWebPortal: React.FC<AdminWebPortalProps> = ({ onBackToApp }) =
     }
 
     try {
-      const res = await fetch(`/api/tracks/${trackId}`, { method: 'DELETE' });
+      const res = await fetch(`/api/tracks/${trackId}`, { method: 'DELETE', credentials: 'include', headers: getAuthHeaders() });
       if (res.ok) {
         setTracks(prev => prev.filter(t => t.id !== trackId));
         if (previewTrackId === trackId && audioPreviewRef.current) {
@@ -500,11 +531,8 @@ export const AdminWebPortal: React.FC<AdminWebPortalProps> = ({ onBackToApp }) =
 
       const res = await fetch('/api/admin/upload-audio', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-admin-key': '2620260095',
-          'Authorization': 'Bearer 2620260095',
-        },
+        credentials: 'include',
+        headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({
           dataUrl: audioBase64,
           filename: uploadAudioFile.name,
@@ -596,6 +624,8 @@ export const AdminWebPortal: React.FC<AdminWebPortalProps> = ({ onBackToApp }) =
 
     fetch('/api/admin/upload-media', {
       method: 'POST',
+      credentials: 'include',
+      headers: getAuthHeaders(),
       body: formData,
     })
       .then(res => res.json())
@@ -697,11 +727,14 @@ export const AdminWebPortal: React.FC<AdminWebPortalProps> = ({ onBackToApp }) =
   // 1. Zero-Trust Login Screen
   if (!isAuthenticated) {
     return (
-      <div className="min-h-screen w-full bg-[#07090E] text-white flex items-center justify-center p-4 relative overflow-hidden select-none">
+      <div
+        className="h-[100dvh] w-full bg-[#07090E] text-white flex flex-col items-center p-4 py-8 relative overflow-y-auto overflow-x-hidden select-none"
+        style={{ WebkitOverflowScrolling: 'touch' }}
+      >
         <div className="absolute -top-32 -right-32 w-80 h-80 bg-purple-600/15 rounded-full blur-3xl pointer-events-none" />
         <div className="absolute -bottom-32 -left-32 w-80 h-80 bg-cyan-600/15 rounded-full blur-3xl pointer-events-none" />
 
-        <div className="w-full max-w-md bg-[#0E131F]/90 border border-white/10 rounded-3xl p-7 sm:p-8 shadow-2xl relative z-10 backdrop-blur-2xl">
+        <div className="w-full max-w-md my-auto bg-[#0E131F]/90 border border-white/10 rounded-3xl p-7 sm:p-8 shadow-2xl relative z-10 backdrop-blur-2xl">
           <div className="text-center space-y-3">
             <div className="w-16 h-16 rounded-2xl bg-gradient-to-tr from-purple-600 via-indigo-600 to-cyan-500 mx-auto flex items-center justify-center shadow-xl shadow-purple-600/30 border border-white/20">
               <Shield className="w-8 h-8 text-white" />
@@ -725,27 +758,28 @@ export const AdminWebPortal: React.FC<AdminWebPortalProps> = ({ onBackToApp }) =
 
           <div className="mt-6 space-y-4">
             <button
-              onClick={handleBiometricAuth}
+              onClick={handleGoogleAdminLogin}
               disabled={isAuthenticating}
-              className="w-full py-3.5 px-4 rounded-2xl bg-gradient-to-r from-purple-600/20 via-indigo-600/20 to-purple-600/20 hover:from-purple-600/30 hover:to-indigo-600/30 border border-purple-500/30 text-purple-200 hover:text-white transition-all flex items-center justify-center gap-3 text-xs font-bold active:scale-[0.98]"
+              className="w-full py-3.5 px-4 rounded-2xl bg-white hover:bg-neutral-200 text-black transition-all flex items-center justify-center gap-2.5 text-sm font-semibold active:scale-[0.98] disabled:opacity-60"
             >
-              <Fingerprint className="w-5 h-5 text-purple-400" />
-              <div className="text-left">
-                <div className="text-[11px] font-bold">Hardware Biometric Unlock</div>
-                <div className="text-[10px] text-white/40">TouchID • FaceID • Quick Fingerprint</div>
-              </div>
+              <Shield className="w-4 h-4 text-violet-700" />
+              <span>{isAuthenticating ? 'Verifying...' : 'Sign in with Google (Owner)'}</span>
             </button>
 
-            <div className="flex items-center gap-3">
+            <p className="text-[11px] text-center text-white/40">
+              Authorized owner: <span className="font-mono text-white/70">{ADMIN_OWNER_EMAIL}</span>
+            </p>
+
+            <div className="flex items-center gap-3 pt-1">
               <div className="flex-1 h-px bg-white/10" />
-              <span className="text-[10px] font-mono text-white/40 uppercase">Or Master Password / PIN</span>
+              <span className="text-[10px] font-mono text-white/40 uppercase">Or Secret Password / PIN</span>
               <div className="flex-1 h-px bg-white/10" />
             </div>
 
             <form onSubmit={handleLogin} className="space-y-3">
               <input
                 type="password"
-                placeholder="Enter Master Password or PIN..."
+                placeholder="Enter Admin Password or PIN..."
                 value={pinInput}
                 onChange={(e) => setPinInput(e.target.value)}
                 className="w-full bg-black/60 border border-white/15 focus:border-purple-500 rounded-2xl py-3.5 px-4 text-sm text-white placeholder:text-white/30 focus:outline-none transition-colors font-mono"
@@ -753,17 +787,12 @@ export const AdminWebPortal: React.FC<AdminWebPortalProps> = ({ onBackToApp }) =
               <button
                 type="submit"
                 disabled={isAuthenticating}
-                className="w-full py-3.5 px-4 rounded-2xl bg-gradient-to-r from-purple-600 via-indigo-600 to-cyan-600 hover:from-purple-500 hover:to-cyan-500 text-white font-bold text-xs uppercase tracking-wider shadow-lg shadow-purple-600/30 transition-all active:scale-[0.98] flex items-center justify-center gap-2"
+                className="w-full py-3.5 px-4 rounded-2xl bg-violet-600 hover:bg-violet-500 text-white font-semibold text-xs uppercase tracking-wider transition-all active:scale-[0.98] flex items-center justify-center gap-2"
               >
-                <span>Unlock Master Workstation</span>
+                <span>Unlock Workstation</span>
                 <ChevronRight className="w-4 h-4" />
               </button>
             </form>
-
-            <div className="pt-2 flex items-center justify-between text-[11px] text-white/40 font-mono">
-              <span>Master Key: <strong>2620260095</strong></span>
-              <span>PIN: <strong>7788</strong></span>
-            </div>
           </div>
 
           {onBackToApp && (
@@ -782,7 +811,10 @@ export const AdminWebPortal: React.FC<AdminWebPortalProps> = ({ onBackToApp }) =
 
   // 2. Authenticated Master Dashboard
   return (
-    <div className="min-h-screen w-full bg-[#07090E] text-white flex flex-col font-sans select-none overflow-x-hidden">
+    <div
+      className="h-[100dvh] w-full bg-[#07090E] text-white flex flex-col font-sans select-none overflow-y-auto overflow-x-hidden pb-16"
+      style={{ WebkitOverflowScrolling: 'touch' }}
+    >
       {/* Top Executive Header */}
       <header className="sticky top-0 z-40 bg-[#080B12]/95 backdrop-blur-xl border-b border-white/10 px-4 sm:px-8 py-3 flex flex-wrap items-center justify-between gap-3 shadow-xl">
         <div className="flex items-center gap-3">
@@ -851,7 +883,7 @@ export const AdminWebPortal: React.FC<AdminWebPortalProps> = ({ onBackToApp }) =
             }`}
           >
             <Users className="w-3.5 h-3.5" />
-            <span>Customers & Users</span>
+            <span>Members</span>
           </button>
 
           <button
@@ -886,9 +918,11 @@ export const AdminWebPortal: React.FC<AdminWebPortalProps> = ({ onBackToApp }) =
           )}
 
           <button
-            onClick={() => {
+            onClick={async () => {
               localStorage.removeItem('nova_admin_auth');
               sessionStorage.removeItem('nova_studio_auth');
+              await logoutSession();
+              setFirebaseAdminReady(false);
               setIsAuthenticated(false);
             }}
             className="py-1.5 px-3 rounded-xl bg-red-500/10 hover:bg-red-500/20 border border-red-500/30 text-xs font-bold text-red-300 hover:text-white transition-all flex items-center gap-1.5"
@@ -1576,87 +1610,12 @@ export const AdminWebPortal: React.FC<AdminWebPortalProps> = ({ onBackToApp }) =
           </div>
         )}
 
-        {/* ================= TAB: CUSTOMERS & USERS ================= */}
+        {/* ================= TAB: MEMBERS & APPROVALS ================= */}
         {activeTab === 'users' && (
-          <div className="space-y-5 animate-in fade-in duration-200">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div>
-                <h3 className="text-base font-bold text-white flex items-center gap-2">
-                  <Users className="w-5 h-5 text-cyan-400" />
-                  <span>Customer & Listener Account Management</span>
-                </h3>
-                <p className="text-xs text-white/50 mt-0.5">
-                  Manage registered listener IDs, access privileges, and active user logins.
-                </p>
-              </div>
-
-              <button
-                onClick={() => setIsAddUserModalOpen(true)}
-                className="px-4 py-2 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-bold transition-all shadow-md active:scale-95 flex items-center gap-1.5 self-start sm:self-auto"
-              >
-                <UserPlus className="w-4 h-4" />
-                <span>Register Customer</span>
-              </button>
-            </div>
-
-            {/* Customers Table */}
-            <div className="bg-[#0D121F] border border-white/10 rounded-2xl overflow-hidden shadow-lg">
-              <div className="p-3.5 border-b border-white/10 flex items-center justify-between text-xs font-bold text-white/40 uppercase tracking-wider">
-                <span>Customer / Email ID</span>
-                <span className="hidden sm:inline">Status</span>
-                <span className="hidden md:inline">Joined</span>
-                <span>Actions</span>
-              </div>
-
-              {customers.length === 0 ? (
-                <div className="py-12 text-center text-white/40 space-y-2">
-                  <Users className="w-8 h-8 mx-auto text-white/20" />
-                  <p className="text-xs">No registered customers found yet.</p>
-                </div>
-              ) : (
-                <div className="divide-y divide-white/5">
-                  {customers.map((cust) => (
-                    <div key={cust.id} className="p-3.5 flex items-center justify-between gap-3 hover:bg-white/[0.02]">
-                      <div className="flex items-center gap-3 min-w-0">
-                        <div className="w-8 h-8 rounded-full bg-cyan-600/20 text-cyan-400 flex items-center justify-center font-bold text-xs shrink-0 border border-cyan-500/30">
-                          {cust.name ? cust.name.slice(0, 1).toUpperCase() : 'U'}
-                        </div>
-                        <div className="min-w-0">
-                          <div className="text-xs font-bold text-white truncate">{cust.email}</div>
-                          <div className="text-[10px] text-white/40 truncate">{cust.name || 'Listener'}</div>
-                        </div>
-                      </div>
-
-                      <div className="hidden sm:flex items-center gap-2">
-                        <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                          cust.status === 'active' ? 'bg-emerald-500/20 text-emerald-300' : 'bg-red-500/20 text-red-300'
-                        }`}>
-                          {cust.status.toUpperCase()}
-                        </span>
-                        <span className="px-2 py-0.5 rounded bg-white/5 text-white/60 text-[10px] font-mono">
-                          {cust.role.toUpperCase()}
-                        </span>
-                      </div>
-
-                      <div className="hidden md:block text-[11px] text-white/40 font-mono">
-                        {cust.createdAt ? new Date(cust.createdAt).toLocaleDateString() : 'Active'}
-                      </div>
-
-                      <div>
-                        <button
-                          onClick={() => handleDeleteCustomer(cust.id, cust.email)}
-                          className="p-1.5 rounded-lg text-white/40 hover:text-red-400 hover:bg-red-500/10 transition-colors"
-                          title="Remove user"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          </div>
+          <AdminMembersPanel
+            firebaseReady={firebaseAdminReady}
+            onRequireGoogleSignIn={handleGoogleAdminLogin}
+          />
         )}
 
         {/* ================= TAB: TELEGRAM CDN ================= */}
@@ -1718,7 +1677,7 @@ export const AdminWebPortal: React.FC<AdminWebPortalProps> = ({ onBackToApp }) =
 
               <button
                 onClick={() => {
-                  fetch('/api/admin/prewarm', { method: 'POST', body: JSON.stringify({}) });
+                  fetch('/api/admin/prewarm', { method: 'POST', credentials: 'include', headers: getAuthHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify({}) });
                   alert('Background prewarming started for all tracks!');
                 }}
                 className="w-full py-2.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-xs font-bold text-emerald-400 transition-colors flex items-center justify-center gap-2"

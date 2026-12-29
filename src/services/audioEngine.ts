@@ -1,12 +1,11 @@
 import { Track, EqualizerState, IEMSoundStageState } from '../types';
 import { getStoredAudio } from './storageDb';
-import { 
-  resolveAudioStreamUrl, 
-  resolveAudioStreamUrlAsync, 
-  resolveTelegramFilePath, 
-  extractFileId, 
-  DEFAULT_TELEGRAM_BOT_TOKEN,
-  DEFAULT_TELEGRAM_PATH_CACHE 
+import {
+  resolveAudioStreamUrl,
+  resolveDirectTelegramAudioUrl,
+  extractFileId,
+  isRunningInNativeApp,
+  isSameOriginAudioUrl
 } from './apiConfig';
 
 class AudioEngine {
@@ -34,8 +33,14 @@ class AudioEngine {
   private clarityPresenceFilter: BiquadFilterNode | null = null;
   private clarityTransientFilter: BiquadFilterNode | null = null;
 
-  // Media element for local/external audio files
+  // Dual-Path Media Elements:
+  // 1. audioElement (DSP path via MediaElementAudioSourceNode for same-origin / blob URLs)
+  // 2. directAudioElement (Direct Hardware path without crossOrigin or createMediaElementSource for CDN/Android APK/suspended AudioContext fallback)
   private audioElement: HTMLAudioElement | null = null;
+  private directAudioElement: HTMLAudioElement | null = null;
+  private activeMode: 'dsp' | 'direct' = 'dsp';
+  private dspWatchdogTimer: number | null = null;
+  private fallbackTriedKey: string | null = null;
   private mediaSourceNode: MediaElementAudioSourceNode | null = null;
   private dspInput: GainNode | null = null;
   private dolbyPreLow: BiquadFilterNode | null = null;
@@ -321,39 +326,47 @@ class AudioEngine {
       this.mainGain.connect(this.analyser);
       this.analyser.connect(this.ctx.destination);
 
-      // Direct hardware HTML5 Audio routing for 100% reliable, loud, crystal-clear playback across all devices
-      // For Android 17 Media Session architecture: element must be physically in DOM, not set to display:none
-      // Using opacity 0 and 1x1px absolute positioning guarantees Android Chrome / System Media Router detects active media output
-      if (typeof document !== 'undefined') {
-        let existing = document.getElementById('nova-core-audio') as HTMLAudioElement;
-        if (!existing) {
-          existing = document.createElement('audio');
-          existing.id = 'nova-core-audio';
-          existing.setAttribute('playsinline', 'true');
-          existing.setAttribute('webkit-playsinline', 'true');
-          existing.setAttribute('x-webkit-airplay', 'allow');
-          existing.setAttribute('controlsList', 'nodownload noplaybackrate');
-          // Style as invisible but layout-rendered so system MediaSession controller activates lock screen controls
-          existing.style.position = 'fixed';
-          existing.style.bottom = '0px';
-          existing.style.left = '0px';
-          existing.style.width = '1px';
-          existing.style.height = '1px';
-          existing.style.opacity = '0.01';
-          existing.style.pointerEvents = 'none';
-          existing.style.zIndex = '-9999';
-          document.body.appendChild(existing);
+      const createDomAudio = (id: string, useCors: boolean): HTMLAudioElement => {
+        if (typeof document !== 'undefined') {
+          let existing = document.getElementById(id) as HTMLAudioElement | null;
+          if (!existing) {
+            existing = document.createElement('audio');
+            existing.id = id;
+            existing.setAttribute('playsinline', 'true');
+            existing.setAttribute('webkit-playsinline', 'true');
+            existing.setAttribute('x-webkit-airplay', 'allow');
+            existing.setAttribute('controlsList', 'nodownload noplaybackrate');
+            existing.style.position = 'fixed';
+            existing.style.bottom = '0px';
+            existing.style.left = '0px';
+            existing.style.width = '1px';
+            existing.style.height = '1px';
+            existing.style.opacity = '0.01';
+            existing.style.pointerEvents = 'none';
+            existing.style.zIndex = '-9999';
+            document.body.appendChild(existing);
+          }
+          if (useCors) {
+            existing.crossOrigin = 'anonymous';
+          } else {
+            existing.removeAttribute('crossorigin');
+          }
+          existing.preload = 'auto';
+          return existing;
         }
-        existing.crossOrigin = 'anonymous';
-        this.audioElement = existing;
-      } else {
-        this.audioElement = new Audio();
-        this.audioElement.crossOrigin = 'anonymous';
-      }
-      this.audioElement.crossOrigin = 'anonymous';
-      this.audioElement.preload = 'auto';
+        const el = new Audio();
+        if (useCors) el.crossOrigin = 'anonymous';
+        el.preload = 'auto';
+        return el;
+      };
 
-      // Connect HTML5 Audio Element into Web Audio API DSP pipeline so EQ, IEM, Bass Boost & Dolby work on real audio!
+      // 1. DSP Audio Element (Same-origin / blob URLs -> Web Audio API EQ/IEM/Dolby)
+      this.audioElement = createDomAudio('nova-core-audio', true);
+
+      // 2. Direct Hardware Audio Element (Telegram CDN / Capacitor APK / Suspended AudioContext guarantee)
+      this.directAudioElement = createDomAudio('nova-direct-audio', false);
+
+      // Connect DSP Audio Element into Web Audio API DSP pipeline
       if (!this.mediaSourceNode && this.audioElement && this.dspInput) {
         try {
           const win = typeof window !== 'undefined' ? (window as any) : {};
@@ -364,93 +377,179 @@ class AudioEngine {
             win.__nova_source_node = this.mediaSourceNode;
           }
           this.mediaSourceNode.connect(this.dspInput);
-          console.log('[AudioEngine] Connected HTML5 Audio to Web Audio DSP pipeline successfully');
+          console.log('[AudioEngine] Connected DSP Audio Element to Web Audio pipeline');
         } catch (e) {
           console.warn('[AudioEngine] MediaElementAudioSourceNode connection note:', e);
         }
       }
 
-      this.audioElement.addEventListener('timeupdate', () => {
-        if (this.audioElement && this.onTimeUpdateCallback && !this.isSynthPlaying) {
-          const cur = this.audioElement.currentTime;
-          this.onTimeUpdateCallback(cur);
-          this.updateMediaSessionPosition(cur, this.audioElement.duration || this.currentTrack?.duration || 0);
+      const attachAudioListeners = (el: HTMLAudioElement, mode: 'dsp' | 'direct') => {
+        el.addEventListener('timeupdate', () => {
+          if (this.activeMode !== mode || this.isSynthPlaying) return;
+          if (this.onTimeUpdateCallback) {
+            const cur = el.currentTime;
+            this.onTimeUpdateCallback(cur);
+            this.updateMediaSessionPosition(cur, el.duration || this.currentTrack?.duration || 0);
 
-          // Android & WebView fallback: Only trigger if audio element genuinely reached end of full track
-          if (
-            !this.audioElement.src.startsWith('data:audio/wav') &&
-            this.audioElement.duration > 0 &&
-            Number.isFinite(this.audioElement.duration) &&
-            this.audioElement.duration > 15 &&
-            cur >= this.audioElement.duration - 0.35 &&
-            !this.hasTriggeredEnded
-          ) {
+            if (
+              !el.src.startsWith('data:audio/wav') &&
+              el.duration > 0 &&
+              Number.isFinite(el.duration) &&
+              el.duration > 15 &&
+              cur >= el.duration - 0.35 &&
+              !this.hasTriggeredEnded
+            ) {
+              this.hasTriggeredEnded = true;
+              if (this.onEndedCallback) {
+                this.onEndedCallback();
+              }
+            }
+          }
+        });
+
+        el.addEventListener('ended', () => {
+          if (this.activeMode !== mode) return;
+          if (el.src?.startsWith('data:audio/wav')) return;
+          if (!this.isSynthPlaying && !this.hasTriggeredEnded) {
             this.hasTriggeredEnded = true;
             if (this.onEndedCallback) {
               this.onEndedCallback();
             }
           }
-        }
-      });
+        });
 
-      this.audioElement.addEventListener('ended', () => {
-        // Never trigger on synthetic carrier wave audio or when synth is playing
-        if (this.audioElement?.src?.startsWith('data:audio/wav')) return;
-        if (!this.isSynthPlaying && !this.hasTriggeredEnded) {
-          this.hasTriggeredEnded = true;
-          if (this.onEndedCallback) {
-            this.onEndedCallback();
+        el.addEventListener('error', (e) => {
+          if (this.activeMode !== mode || !this.currentTrack) return;
+          console.warn(`[AudioEngine:${mode}] Audio element error:`, el.error, e);
+          void this.handlePlaybackFallback(this.currentTrack, el.currentTime || 0, mode);
+        });
+
+        el.addEventListener('loadedmetadata', () => {
+          if (this.activeMode !== mode) return;
+          if (this.currentTrack && el.duration && !isNaN(el.duration) && Number.isFinite(el.duration)) {
+            this.currentTrack.duration = Math.round(el.duration);
           }
-        }
-      });
+        });
 
-      this.audioElement.addEventListener('error', (e) => {
-        console.warn('Audio element error:', this.audioElement?.error, e);
-        // Automatic fallback: If local server proxy fails (e.g. user running static client from GitHub), stream directly from Telegram Bot API CDN
-        if (this.currentTrack && this.audioElement && !this.audioElement.src.includes('api.telegram.org')) {
-          const fileId = extractFileId(this.currentTrack.audioUrl);
-          if (fileId) {
-            resolveTelegramFilePath(fileId, true).then(cachedPath => {
-              if (cachedPath && this.audioElement && !this.audioElement.src.includes('api.telegram.org')) {
-                const directCdnUrl = `https://api.telegram.org/file/bot${DEFAULT_TELEGRAM_BOT_TOKEN}/${cachedPath}`;
-                console.log('Falling back to direct Telegram CDN stream:', directCdnUrl);
-                this.audioElement.src = directCdnUrl;
-                this.audioElement.load();
-                this.audioElement.play().catch(err => console.warn('Direct Telegram CDN fallback error:', err));
-              }
-            }).catch(() => {});
-          }
-        }
-      });
-
-      this.audioElement.addEventListener('loadedmetadata', () => {
-        if (this.audioElement && this.currentTrack && this.audioElement.duration && !isNaN(this.audioElement.duration)) {
-          this.currentTrack.duration = Math.round(this.audioElement.duration);
-        }
-      });
-
-      this.audioElement.addEventListener('play', () => {
-        this.isPlaying = true;
-        this.requestWakeLock();
-        if ('mediaSession' in navigator) {
-          navigator.mediaSession.playbackState = 'playing';
-        }
-        window.dispatchEvent(new CustomEvent('nova-play-state', { detail: { isPlaying: true } }));
-      });
-
-      this.audioElement.addEventListener('pause', () => {
-        if (!this.isSynthPlaying) {
-          this.isPlaying = false;
-          this.releaseWakeLock();
+        el.addEventListener('play', () => {
+          if (this.activeMode !== mode) return;
+          this.isPlaying = true;
+          this.requestWakeLock();
           if ('mediaSession' in navigator) {
-            navigator.mediaSession.playbackState = 'paused';
+            navigator.mediaSession.playbackState = 'playing';
           }
-          window.dispatchEvent(new CustomEvent('nova-play-state', { detail: { isPlaying: false } }));
-        }
-      });
+          window.dispatchEvent(new CustomEvent('nova-play-state', { detail: { isPlaying: true } }));
+        });
+
+        el.addEventListener('pause', () => {
+          if (this.activeMode !== mode) return;
+          if (!this.isSynthPlaying) {
+            this.isPlaying = false;
+            this.releaseWakeLock();
+            if ('mediaSession' in navigator) {
+              navigator.mediaSession.playbackState = 'paused';
+            }
+            window.dispatchEvent(new CustomEvent('nova-play-state', { detail: { isPlaying: false } }));
+          }
+        });
+      };
+
+      attachAudioListeners(this.audioElement, 'dsp');
+      attachAudioListeners(this.directAudioElement, 'direct');
 
     } catch (err) {
       console.warn('AudioContext initialization error:', err);
+    }
+  }
+
+  private getActiveAudioElement(): HTMLAudioElement | null {
+    return this.activeMode === 'direct'
+      ? (this.directAudioElement || this.audioElement)
+      : (this.audioElement || this.directAudioElement);
+  }
+
+  private clearDspWatchdog() {
+    if (this.dspWatchdogTimer !== null) {
+      clearTimeout(this.dspWatchdogTimer);
+      this.dspWatchdogTimer = null;
+    }
+  }
+
+  private shouldUseDirectElement(targetUrl: string): boolean {
+    if (!this.directAudioElement) return false;
+    // Always use Direct Hardware Element inside Capacitor Android/iOS APK to guarantee hardware routing & zero CORS/WebAudio drops
+    if (isRunningInNativeApp()) return true;
+    // Cross-origin URLs (e.g. api.telegram.org CDN or external streams) MUST never be passed to createMediaElementSource or CORS will zero the audio!
+    if (!isSameOriginAudioUrl(targetUrl)) return true;
+    // If Web Audio API failed to initialize or no mediaSourceNode exists, use direct hardware playback
+    if (!this.ctx || !this.mediaSourceNode) return true;
+    return false;
+  }
+
+  private startDirectUrl(targetUrl: string, startTime: number = 0) {
+    const targetEl = this.directAudioElement || this.audioElement;
+    if (!targetEl) return;
+    this.clearDspWatchdog();
+    if (this.audioElement && this.audioElement !== targetEl) {
+      try { this.audioElement.pause(); } catch {}
+    }
+    this.activeMode = 'direct';
+    targetEl.loop = false;
+    targetEl.muted = this.isMuted;
+    targetEl.volume = this.isMuted ? 0 : Math.max(0.1, this.volume || 0.85);
+    if (targetEl.src !== targetUrl) {
+      targetEl.src = targetUrl;
+      targetEl.load();
+    }
+    if (startTime > 0 && !isNaN(startTime)) {
+      try { targetEl.currentTime = startTime; } catch {}
+    }
+    targetEl.play().catch((err) => {
+      console.warn('[AudioEngine:direct] Direct play failed:', err);
+      if (this.currentTrack && err?.name !== 'AbortError' && err?.name !== 'NotAllowedError') {
+        void this.handlePlaybackFallback(this.currentTrack, startTime, 'direct');
+      }
+    });
+  }
+
+  private async handlePlaybackFallback(track: Track, startTime: number, failedMode: 'dsp' | 'direct') {
+    const key = `${track.id}:${failedMode}`;
+    if (this.fallbackTriedKey === key) return;
+    this.fallbackTriedKey = key;
+
+    // 1. Check IndexedDB offline downloaded audio blob first (works 100% offline / GitHub static / APK)
+    try {
+      const storedBlob = await getStoredAudio(track.id);
+      if (storedBlob && this.currentTrack?.id === track.id) {
+        const blobUrl = URL.createObjectURL(storedBlob);
+        if (this.audioElement && this.ctx?.state === 'running' && !isRunningInNativeApp()) {
+          this.activeMode = 'dsp';
+          this.directAudioElement?.pause();
+          this.audioElement.src = blobUrl;
+          this.audioElement.muted = this.isMuted;
+          this.audioElement.volume = this.isMuted ? 0 : Math.max(0.1, this.volume || 0.85);
+          if (startTime > 0) try { this.audioElement.currentTime = startTime; } catch {}
+          await this.audioElement.play().catch(() => this.startDirectUrl(blobUrl, startTime));
+        } else {
+          this.startDirectUrl(blobUrl, startTime);
+        }
+        return;
+      }
+    } catch {}
+
+    // 2. Fallback to Direct Telegram Cloud CDN on directAudioElement (bypasses /api proxy on GitHub static / APK & avoids CORS silence)
+    const fileId = extractFileId(track.audioUrl);
+    if (fileId && this.currentTrack?.id === track.id) {
+      const forceFresh = failedMode === 'direct';
+      const directCdnUrl = await resolveDirectTelegramAudioUrl(track.audioUrl, forceFresh);
+      if (directCdnUrl && this.currentTrack?.id === track.id) {
+        const currentEl = this.getActiveAudioElement();
+        if (!currentEl || currentEl.src !== directCdnUrl || failedMode === 'dsp') {
+          console.log('[AudioEngine] Switching to Direct Telegram CDN hardware stream');
+          this.startDirectUrl(directCdnUrl, startTime);
+          return;
+        }
+      }
     }
   }
 
@@ -461,9 +560,14 @@ class AudioEngine {
     if (this.ctx && this.ctx.state === 'suspended') {
       this.ctx.resume().catch(() => {});
     }
+    const vol = this.isMuted ? 0 : Math.max(0.1, this.volume || 0.85);
     if (this.audioElement) {
       this.audioElement.muted = this.isMuted;
-      this.audioElement.volume = this.isMuted ? 0 : Math.max(0.1, this.volume || 0.85);
+      this.audioElement.volume = vol;
+    }
+    if (this.directAudioElement) {
+      this.directAudioElement.muted = this.isMuted;
+      this.directAudioElement.volume = vol;
     }
     if (this.mainGain && this.ctx) {
       this.mainGain.gain.setValueAtTime(this.isMuted ? 0 : Math.max(0.2, this.volume), this.ctx.currentTime);
@@ -506,10 +610,12 @@ class AudioEngine {
     }).catch(() => {});
   }
 
-  public playTrack(track: Track, startTime: number = 0, crossfadeSecs: number = 0) {
+  public playTrack(track: Track, startTime: number = 0, _crossfadeSecs: number = 0) {
     this.init();
     this.requestWakeLock();
-    // Non-blocking resume to preserve user interaction gesture token for HTML5 Audio play()
+    this.clearDspWatchdog();
+    this.fallbackTriedKey = null;
+
     if (this.ctx && this.ctx.state === 'suspended') {
       this.ctx.resume().catch(() => {});
     }
@@ -518,21 +624,15 @@ class AudioEngine {
     this.isPlaying = true;
     this.hasTriggeredEnded = false;
     this.synthTime = startTime;
-    if (this.audioElement) {
-      this.audioElement.loop = false;
-    }
 
-    // Ensure volume is not zero
     if (this.mainGain && this.ctx) {
       const now = this.ctx.currentTime;
       this.mainGain.gain.cancelScheduledValues(now);
       this.mainGain.gain.setValueAtTime(this.isMuted ? 0 : Math.max(0.1, this.volume), now);
     }
 
-    // Update system Media Session (Android lock screen & notifications)
     this.updateMediaSession(track);
 
-    // Resolve stream URL synchronously so HTML5 Audio play() triggers inside direct user click gesture
     let streamUrl = '';
     if (track.file) {
       streamUrl = URL.createObjectURL(track.file);
@@ -540,79 +640,88 @@ class AudioEngine {
       streamUrl = resolveAudioStreamUrl(track.audioUrl);
     }
 
-    if (streamUrl && this.audioElement) {
+    if (streamUrl && (this.audioElement || this.directAudioElement)) {
       this.stopSynth();
 
       const targetUrl = streamUrl.startsWith('/') && typeof window !== 'undefined'
         ? `${window.location.origin}${streamUrl}`
         : streamUrl;
 
-      this.audioElement.crossOrigin = 'anonymous';
-      if (!this.mediaSourceNode && this.dspInput && this.ctx) {
-        try {
-          this.mediaSourceNode = this.ctx.createMediaElementSource(this.audioElement);
-          this.mediaSourceNode.connect(this.dspInput);
-        } catch {}
-      }
-      if (this.lastEqState) {
-        this.applyEqualizer(this.lastEqState);
-      }
-      if (this.lastIEMState) {
-        this.applyIEMSoundStage(this.lastIEMState);
-      }
-      if (this.audioElement.src !== targetUrl) {
-        this.audioElement.src = targetUrl;
-        this.audioElement.load();
-      }
-
-      if (startTime > 0 && !isNaN(startTime)) {
-        try {
-          this.audioElement.currentTime = startTime;
-        } catch {}
-      }
-
-      this.audioElement.muted = this.isMuted;
-      this.audioElement.volume = this.isMuted ? 0 : Math.max(0.1, this.volume || 0.85);
-
-      const playPromise = this.audioElement.play();
-      if (playPromise !== undefined) {
-        playPromise.catch((e: any) => {
-          console.warn('HTML5 audio play error:', e);
-          if (e?.name === 'NotAllowedError') {
-            console.log('User interaction required to start audio playback');
-          } else if (e?.name !== 'AbortError') {
-            // Attempt retry
-            const fileId = extractFileId(track.audioUrl);
-            if (fileId && this.audioElement) {
-              const retryUrl = `${window.location.origin}/api/telegram/audio?file_id=${encodeURIComponent(fileId)}&retry=1`;
-              this.audioElement.src = retryUrl;
-              this.audioElement.play().catch(() => {});
-            }
-          }
-        });
-      }
-
-      // Check IndexedDB in background without blocking current playback
-      getStoredAudio(track.id).then(storedBlob => {
-        if (storedBlob && this.currentTrack?.id === track.id && this.audioElement && this.audioElement.error) {
-          this.audioElement.src = URL.createObjectURL(storedBlob);
-          this.audioElement.play().catch(() => {});
+      if (this.shouldUseDirectElement(targetUrl)) {
+        this.startDirectUrl(targetUrl, startTime);
+      } else if (this.audioElement) {
+        if (this.directAudioElement) {
+          try { this.directAudioElement.pause(); } catch {}
         }
-      }).catch(() => {});
-    } else if (!track.file && !track.audioUrl) {
-      // Procedural Web Audio playback for synth-only tracks
-      if (this.audioElement) {
-        this.audioElement.pause();
+        this.activeMode = 'dsp';
+        this.audioElement.loop = false;
+        this.audioElement.crossOrigin = 'anonymous';
+        if (!this.mediaSourceNode && this.dspInput && this.ctx) {
+          try {
+            this.mediaSourceNode = this.ctx.createMediaElementSource(this.audioElement);
+            this.mediaSourceNode.connect(this.dspInput);
+          } catch {}
+        }
+        if (this.lastEqState) {
+          this.applyEqualizer(this.lastEqState);
+        }
+        if (this.lastIEMState) {
+          this.applyIEMSoundStage(this.lastIEMState);
+        }
+        if (this.audioElement.src !== targetUrl) {
+          this.audioElement.src = targetUrl;
+          this.audioElement.load();
+        }
+        if (startTime > 0 && !isNaN(startTime)) {
+          try { this.audioElement.currentTime = startTime; } catch {}
+        }
+
+        this.audioElement.muted = this.isMuted;
+        this.audioElement.volume = this.isMuted ? 0 : Math.max(0.1, this.volume || 0.85);
+
+        const playPromise = this.audioElement.play();
+        if (playPromise !== undefined) {
+          playPromise.catch((e: any) => {
+            console.warn('HTML5 DSP audio play error:', e);
+            if (e?.name !== 'AbortError' && e?.name !== 'NotAllowedError') {
+              void this.handlePlaybackFallback(track, startTime, 'dsp');
+            }
+          });
+        }
+
+        // Watchdog: if AudioContext remains suspended after 350ms, hot-swap to directAudioElement so sound NEVER stays muted!
+        if (this.ctx && this.ctx.state !== 'running') {
+          this.dspWatchdogTimer = window.setTimeout(() => {
+            if (
+              this.isPlaying &&
+              this.activeMode === 'dsp' &&
+              this.currentTrack?.id === track.id &&
+              this.ctx &&
+              this.ctx.state !== 'running'
+            ) {
+              console.warn('[AudioEngine] AudioContext stayed suspended; switching to direct hardware output for guaranteed sound');
+              const resumePos = this.audioElement?.currentTime || startTime || 0;
+              this.startDirectUrl(targetUrl, resumePos);
+            }
+          }, 350);
+        }
       }
+
+      // If offline blob exists in IndexedDB and stream is unreachable/errored later, background check is handled by handlePlaybackFallback
+    } else if (!track.file && !track.audioUrl) {
+      if (this.audioElement) this.audioElement.pause();
+      if (this.directAudioElement) this.directAudioElement.pause();
       this.startSynth(track, startTime);
     }
   }
 
   public pause() {
     this.isPlaying = false;
+    this.clearDspWatchdog();
     this.releaseWakeLock();
-    if (this.audioElement && !this.isSynthPlaying) {
-      this.audioElement.pause();
+    if (!this.isSynthPlaying) {
+      if (this.audioElement) try { this.audioElement.pause(); } catch {}
+      if (this.directAudioElement) try { this.directAudioElement.pause(); } catch {}
     }
     if (this.isSynthPlaying) {
       this.stopSynth();
@@ -623,13 +732,15 @@ class AudioEngine {
   }
 
   public isCurrentTrackLoaded(): boolean {
-    if (!this.audioElement || !this.audioElement.src || !this.currentTrack) return false;
-    const src = this.audioElement.src;
+    const activeEl = this.getActiveAudioElement();
+    if (!activeEl || !activeEl.src || !this.currentTrack) return false;
+    const src = activeEl.src;
     if (src.startsWith('data:') || src.endsWith('/') || src.length < 5) return false;
     const fileId = extractFileId(this.currentTrack.audioUrl);
     if (fileId && src.includes(fileId)) return true;
     if (this.currentTrack.audioUrl && src.includes(this.currentTrack.audioUrl)) return true;
     if (this.currentTrack.file && src.startsWith('blob:')) return true;
+    if (src.startsWith('https://api.telegram.org/file/')) return true;
     return false;
   }
 
@@ -641,19 +752,20 @@ class AudioEngine {
       this.ctx.resume().catch(() => {});
     }
 
-    // Guarantee volume is audible and unmuted
-    if (this.audioElement) {
-      this.audioElement.muted = this.isMuted;
-      this.audioElement.volume = this.isMuted ? 0 : Math.max(0.1, this.volume || 0.85);
+    const vol = this.isMuted ? 0 : Math.max(0.1, this.volume || 0.85);
+    const activeEl = this.getActiveAudioElement();
+    if (activeEl) {
+      activeEl.muted = this.isMuted;
+      activeEl.volume = vol;
     }
 
-    if (this.isCurrentTrackLoaded() && !this.isSynthPlaying) {
-      if (this.synthTime > 0 && this.audioElement && Math.abs(this.audioElement.currentTime - this.synthTime) > 1) {
+    if (this.isCurrentTrackLoaded() && activeEl && !this.isSynthPlaying) {
+      if (this.synthTime > 0 && Math.abs(activeEl.currentTime - this.synthTime) > 1) {
         try {
-          this.audioElement.currentTime = this.synthTime;
+          activeEl.currentTime = this.synthTime;
         } catch {}
       }
-      const p = this.audioElement!.play();
+      const p = activeEl.play();
       if (p !== undefined) {
         p.catch((err) => {
           console.warn('audioElement.play() failed in resume, re-triggering playTrack:', err);
@@ -675,18 +787,18 @@ class AudioEngine {
   public seek(seconds: number) {
     this.synthTime = Math.max(0, seconds);
     const wasPlaying = this.isPlaying;
-    
-    if (this.audioElement && (this.audioElement.src || this.currentTrack?.file || this.currentTrack?.audioUrl) && !this.isSynthPlaying) {
+    const activeEl = this.getActiveAudioElement();
+
+    if (activeEl && (activeEl.src || this.currentTrack?.file || this.currentTrack?.audioUrl) && !this.isSynthPlaying) {
       try {
-        this.audioElement.currentTime = seconds;
-        if (wasPlaying && this.audioElement.paused) {
-          this.audioElement.play().catch(() => {});
+        activeEl.currentTime = seconds;
+        if (wasPlaying && activeEl.paused) {
+          activeEl.play().catch(() => {});
         }
       } catch (e) {
         console.warn('Seek error on audio element:', e);
       }
     } else {
-      // Synth / procedural audio: re-trigger smoothly from the new timestamp if playing
       if (wasPlaying && this.currentTrack) {
         this.startSynth(this.currentTrack, seconds);
       }
@@ -704,9 +816,9 @@ class AudioEngine {
     if (this.mainGain && this.ctx && !this.isMuted) {
       this.mainGain.gain.setValueAtTime(this.volume, this.ctx.currentTime);
     }
-    if (this.audioElement) {
-      this.audioElement.volume = this.isMuted ? 0 : this.volume;
-    }
+    const targetVol = this.isMuted ? 0 : this.volume;
+    if (this.audioElement) this.audioElement.volume = targetVol;
+    if (this.directAudioElement) this.directAudioElement.volume = targetVol;
   }
 
   public setMute(muted: boolean) {
@@ -714,9 +826,14 @@ class AudioEngine {
     if (this.mainGain && this.ctx) {
       this.mainGain.gain.setValueAtTime(muted ? 0 : this.volume, this.ctx.currentTime);
     }
+    const targetVol = muted ? 0 : this.volume;
     if (this.audioElement) {
       this.audioElement.muted = muted;
-      this.audioElement.volume = muted ? 0 : this.volume;
+      this.audioElement.volume = targetVol;
+    }
+    if (this.directAudioElement) {
+      this.directAudioElement.muted = muted;
+      this.directAudioElement.volume = targetVol;
     }
   }
 
@@ -1056,11 +1173,12 @@ class AudioEngine {
       }
     }
 
-    // Dynamic frequency spectrum for hardware audio playback
+    // Dynamic frequency spectrum for hardware / direct audio playback
     const bins = 64;
     const data = new Uint8Array(bins);
-    if (this.isPlaying && this.audioElement && !this.audioElement.paused) {
-      const t = this.audioElement.currentTime;
+    const activeEl = this.getActiveAudioElement();
+    if (this.isPlaying && activeEl && !activeEl.paused) {
+      const t = activeEl.currentTime;
       const vol = Math.max(0.2, this.isMuted ? 0 : this.volume);
       const beat = Math.sin(t * 7.5);
       const subBeat = Math.cos(t * 14.0);
@@ -1070,20 +1188,16 @@ class AudioEngine {
         const ratio = i / bins;
         let amp = 0;
         if (ratio < 0.22) {
-          // Bass punch
           amp = (190 + 65 * beat) * (1 - ratio * 2.2);
         } else if (ratio < 0.6) {
-          // Midrange vocal resonance
           amp = (140 + 50 * vocalRhythm) * (1 - (ratio - 0.22) * 1.4);
         } else {
-          // High-frequency treble shimmer
           amp = (95 + 40 * subBeat) * (1 - (ratio - 0.6) * 1.1);
         }
         const flutter = Math.sin(t * 18 + i * 0.9) * 20;
         data[i] = Math.max(20, Math.min(255, Math.floor((amp + flutter) * vol)));
       }
     } else {
-      // Gentle ambient resting pulse
       for (let i = 0; i < bins; i++) {
         data[i] = Math.floor(18 + Math.sin(Date.now() * 0.003 + i * 0.25) * 10);
       }
@@ -1100,8 +1214,9 @@ class AudioEngine {
 
     const bins = 128;
     const data = new Uint8Array(bins);
-    if (this.isPlaying && this.audioElement && !this.audioElement.paused) {
-      const t = this.audioElement.currentTime;
+    const activeEl = this.getActiveAudioElement();
+    if (this.isPlaying && activeEl && !activeEl.paused) {
+      const t = activeEl.currentTime;
       for (let i = 0; i < bins; i++) {
         const wave = Math.sin(t * 8 + i * 0.2) * 35 + Math.cos(t * 16 + i * 0.4) * 15;
         data[i] = Math.max(0, Math.min(255, Math.floor(128 + wave)));
@@ -1283,12 +1398,14 @@ class AudioEngine {
           ['seekto', (details) => { if (details.seekTime !== undefined) this.seek(details.seekTime); }],
           ['seekbackward', (details) => {
             const skip = details.seekOffset || 10;
-            const cur = this.audioElement ? this.audioElement.currentTime : this.synthTime;
+            const el = this.getActiveAudioElement();
+            const cur = el ? el.currentTime : this.synthTime;
             this.seek(Math.max(0, cur - skip));
           }],
           ['seekforward', (details) => {
             const skip = details.seekOffset || 10;
-            const cur = this.audioElement ? this.audioElement.currentTime : this.synthTime;
+            const el = this.getActiveAudioElement();
+            const cur = el ? el.currentTime : this.synthTime;
             this.seek(cur + skip);
           }],
         ];
@@ -1323,9 +1440,14 @@ class AudioEngine {
 
   public destroy() {
     this.stopSynth();
+    this.clearDspWatchdog();
     if (this.audioElement) {
       this.audioElement.pause();
       this.audioElement.src = '';
+    }
+    if (this.directAudioElement) {
+      this.directAudioElement.pause();
+      this.directAudioElement.src = '';
     }
     if (this.ctx) {
       this.ctx.close();

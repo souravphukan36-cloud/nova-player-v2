@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import { Disc3 } from 'lucide-react';
 import { PlayerProvider, usePlayer } from './context/PlayerContext';
 import { OneUIHeader } from './components/OneUIHeader';
 import { HomeTab } from './components/HomeTab';
@@ -16,36 +17,33 @@ import { CustomizerModal } from './components/CustomizerModal';
 import { CarModeModal } from './components/CarModeModal';
 import { IEMSoundStageModal } from './components/IEMSoundStageModal';
 import { AdminWebPortal } from './components/AdminWebPortal';
+import { AccessGate } from './components/AccessGate';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import {
+  ActiveSessionUser,
+  checkCurrentSession,
+  logoutSession,
+} from './services/memberAuthService';
 import { MainTab, LibrarySubTab } from './types';
 
-const MainLayout: React.FC = () => {
-  const [isAdminRoute, setIsAdminRoute] = useState<boolean>(() => {
-    if (typeof window !== 'undefined') {
-      const p = window.location.pathname.toLowerCase();
-      const s = window.location.search.toLowerCase();
-      const h = window.location.hash.toLowerCase();
-      return p === '/admin' || p.startsWith('/admin') || s.includes('page=admin') || h.includes('admin');
-    }
-    return false;
-  });
+function checkIsAdminUrl(): boolean {
+  if (typeof window === 'undefined') return false;
+  const p = window.location.pathname.toLowerCase();
+  const s = window.location.search.toLowerCase();
+  const h = window.location.hash.toLowerCase();
+  return p === '/admin' || p.startsWith('/admin') || s.includes('page=admin') || h.includes('admin');
+}
 
-  React.useEffect(() => {
-    const handlePopState = () => {
-      const p = window.location.pathname.toLowerCase();
-      const s = window.location.search.toLowerCase();
-      const h = window.location.hash.toLowerCase();
-      setIsAdminRoute(p === '/admin' || p.startsWith('/admin') || s.includes('page=admin') || h.includes('admin'));
-    };
-    window.addEventListener('popstate', handlePopState);
-    return () => window.removeEventListener('popstate', handlePopState);
-  }, []);
+interface MainLayoutProps {
+  onLogout: () => void;
+}
 
+const MainLayout: React.FC<MainLayoutProps> = ({ onLogout }) => {
   const [currentTab, setCurrentTab] = useState<MainTab>('home');
   const [librarySubTab, setLibrarySubTab] = useState<LibrarySubTab>('songs');
 
-  const { 
-    settings, 
+  const {
+    settings,
     nowPlayingOpen, setNowPlayingOpen,
     equalizerOpen, setEqualizerOpen,
     queueOpen, setQueueOpen,
@@ -59,11 +57,6 @@ const MainLayout: React.FC = () => {
 
   // Web Browser Back Navigation Handler (closes top-level modals on browser back)
   const handleBackNavigation = useCallback(() => {
-    if (isAdminRoute) {
-      window.history.pushState({}, '', '/');
-      setIsAdminRoute(false);
-      return true;
-    }
     if (iemModalOpen) {
       setIEMModalOpen(false);
       return true;
@@ -107,7 +100,6 @@ const MainLayout: React.FC = () => {
     }
     return false;
   }, [
-    isAdminRoute,
     iemModalOpen,
     equalizerOpen,
     queueOpen,
@@ -139,18 +131,6 @@ const MainLayout: React.FC = () => {
     window.addEventListener('popstate', handlePop);
     return () => window.removeEventListener('popstate', handlePop);
   }, [handleBackNavigation]);
-
-  // If user navigates to /admin, show full-page Admin Web Portal
-  if (isAdminRoute) {
-    return (
-      <AdminWebPortal
-        onBackToApp={() => {
-          window.history.pushState({}, '', '/');
-          setIsAdminRoute(false);
-        }}
-      />
-    );
-  }
 
   const handleNavigateToLibrary = (subTab?: string) => {
     if (subTab) {
@@ -206,7 +186,7 @@ const MainLayout: React.FC = () => {
   const isLight = settings.theme === 'light' || settings.theme === 'light-silver' || settings.theme === 'warm-light';
   const bgColor = themeBgMap[settings.theme] || (isLight ? '#F8FAFC' : '#0A0C10');
 
-  React.useEffect(() => {
+  useEffect(() => {
     if (typeof document !== 'undefined') {
       document.body.classList.toggle('theme-light', isLight);
       document.body.style.backgroundColor = bgColor;
@@ -214,7 +194,7 @@ const MainLayout: React.FC = () => {
   }, [isLight, bgColor]);
 
   return (
-    <div 
+    <div
       className={`fixed inset-0 w-full h-full flex flex-col overflow-hidden transition-colors duration-300 select-none ${
         isLight ? 'theme-light text-neutral-900' : 'text-neutral-100'
       }`}
@@ -223,14 +203,15 @@ const MainLayout: React.FC = () => {
       {/* Centered One UI Container */}
       <div className="w-full flex-1 flex flex-col min-h-0 h-full relative overflow-hidden max-w-md sm:max-w-lg md:max-w-xl mx-auto">
         {/* Top Header matching original One UI design */}
-        <OneUIHeader 
-          title={getHeaderTitle()} 
+        <OneUIHeader
+          title={getHeaderTitle()}
           subtitle={getHeaderSubtitle()}
           onOpenSettings={() => setCurrentTab('settings')}
+          onLogout={onLogout}
         />
 
         {/* Scrollable Tab View Area with proper bottom padding for MiniPlayer + BottomNav */}
-        <main 
+        <main
           id="main-scroll-view"
           className="flex-1 min-h-0 w-full overflow-y-auto overflow-x-hidden pb-40"
           style={{ WebkitOverflowScrolling: 'touch' }}
@@ -259,9 +240,9 @@ const MainLayout: React.FC = () => {
       <div className="fixed bottom-0 left-0 right-0 z-40 pointer-events-auto flex flex-col items-center">
         <div className="w-full max-w-md sm:max-w-lg md:max-w-xl">
           <MiniPlayer />
-          <BottomNav 
-            currentTab={currentTab} 
-            onSelectTab={setCurrentTab} 
+          <BottomNav
+            currentTab={currentTab}
+            onSelectTab={setCurrentTab}
           />
         </div>
       </div>
@@ -279,10 +260,116 @@ const MainLayout: React.FC = () => {
 };
 
 export default function App() {
+  const [isAdminRoute, setIsAdminRoute] = useState<boolean>(checkIsAdminUrl);
+  const [authStatus, setAuthStatus] = useState<'loading' | 'authenticated' | 'unauthenticated'>('loading');
+  const [activeUser, setActiveUser] = useState<ActiveSessionUser | null>(null);
+  const [authNotice, setAuthNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    const handlePopState = () => {
+      setIsAdminRoute(checkIsAdminUrl());
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    checkCurrentSession()
+      .then((user) => {
+        if (!active) return;
+        if (user) {
+          setActiveUser(user);
+          setAuthStatus('authenticated');
+        } else {
+          setActiveUser(null);
+          setAuthStatus('unauthenticated');
+        }
+      })
+      .catch(() => {
+        if (!active) return;
+        setActiveUser(null);
+        setAuthStatus('unauthenticated');
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    const handleExpired = (e: Event) => {
+      const custom = e as CustomEvent<{ reason?: string }>;
+      setActiveUser(null);
+      setAuthStatus('unauthenticated');
+      setAuthNotice(custom?.detail?.reason || 'Your access was revoked or moved to another device.');
+    };
+    window.addEventListener('nova-auth-expired', handleExpired);
+    return () => window.removeEventListener('nova-auth-expired', handleExpired);
+  }, []);
+
+  const openAdminRoute = () => {
+    window.history.pushState({}, '', '/admin');
+    setIsAdminRoute(true);
+  };
+
+  const backToAppRoute = () => {
+    window.history.pushState({}, '', '/');
+    setIsAdminRoute(false);
+    checkCurrentSession().then((user) => {
+      if (user) {
+        setActiveUser(user);
+        setAuthStatus('authenticated');
+        setAuthNotice(null);
+      }
+    }).catch(() => {});
+  };
+
+  const handleLogout = async () => {
+    await logoutSession();
+    setActiveUser(null);
+    setAuthStatus('unauthenticated');
+    setAuthNotice(null);
+  };
+
+  if (isAdminRoute) {
+    return (
+      <ErrorBoundary>
+        <AdminWebPortal onBackToApp={backToAppRoute} />
+      </ErrorBoundary>
+    );
+  }
+
+  if (authStatus === 'loading') {
+    return (
+      <div className="min-h-screen w-full bg-black text-white flex flex-col items-center justify-center gap-3">
+        <div className="w-12 h-12 rounded-2xl bg-[#111318] border border-white/12 flex items-center justify-center">
+          <Disc3 className="w-6 h-6 text-violet-400 animate-spin" />
+        </div>
+        <p className="text-xs text-neutral-400 tracking-wide">Checking private access...</p>
+      </div>
+    );
+  }
+
+  if (authStatus !== 'authenticated' || !activeUser) {
+    return (
+      <ErrorBoundary>
+        <AccessGate
+          notice={authNotice}
+          onAuthenticated={(user) => {
+            setActiveUser(user);
+            setAuthNotice(null);
+            setAuthStatus('authenticated');
+          }}
+          onOpenAdmin={openAdminRoute}
+        />
+      </ErrorBoundary>
+    );
+  }
+
   return (
     <ErrorBoundary>
       <PlayerProvider>
-        <MainLayout />
+        <MainLayout onLogout={handleLogout} />
       </PlayerProvider>
     </ErrorBoundary>
   );

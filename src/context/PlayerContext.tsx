@@ -22,6 +22,7 @@ import {
 import { notificationService } from '../services/notificationService';
 import { telegramCloudService } from '../services/telegramCloudService';
 import { lyricsService } from '../services/lyricsService';
+import { getAuthHeaders, emitAuthExpired } from '../services/memberAuthService';
 
 interface PlayerContextType {
   tracks: Track[];
@@ -535,7 +536,14 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   useEffect(() => {
     const syncFromCloud = async () => {
       try {
-        const res = await fetch('/api/tracks');
+        const res = await fetch('/api/tracks', {
+          credentials: 'include',
+          headers: getAuthHeaders(),
+        });
+        if (res.status === 401) {
+          emitAuthExpired('Your access was revoked or moved to another device.');
+          return;
+        }
         if (res.ok) {
           const data = await res.json();
           if (data && Array.isArray(data.tracks) && data.tracks.length > 0) {
