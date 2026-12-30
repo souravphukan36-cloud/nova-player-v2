@@ -39,8 +39,6 @@ jobs:
           npm install --include=dev --legacy-peer-deps --no-audit
 
       - name: Compile Production Web Assets
-        env:
-          VITE_TELEGRAM_BOT_TOKEN: ${{ secrets.VITE_TELEGRAM_BOT_TOKEN }}
         run: |
           npm run build
 

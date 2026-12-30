@@ -1405,23 +1405,27 @@ export const SettingsTab: React.FC = () => {
                   isLight ? 'hover:bg-neutral-50 active:bg-neutral-100' : 'hover:bg-white/5 active:bg-white/10'
                 }`}
               >
-                <div className="flex items-center gap-3.5 min-w-0">
+                <div className="flex items-center gap-3.5 min-w-0 flex-1 pr-2">
                   <div className="w-10 h-10 rounded-full bg-gradient-to-tr from-cyan-600 to-blue-600 flex items-center justify-center text-white shrink-0 shadow-sm">
                     <Database className="w-5 h-5 stroke-[2.2]" />
                   </div>
-                  <div className="min-w-0">
-                    <h3 className={`text-[15px] font-semibold tracking-tight ${isLight ? 'text-neutral-900' : 'text-white'}`}>
-                      Data Safety & Backup (Anti-Loss)
+                  <div className="min-w-0 flex-1">
+                    <h3 className={`text-[15px] font-semibold tracking-tight leading-snug ${isLight ? 'text-neutral-900' : 'text-white'}`}>
+                      Data Safety & Backup
                     </h3>
-                    <p className={`text-xs truncate ${isLight ? 'text-neutral-500' : 'text-white/50'}`}>
-                      Export & Restore Playlists, Favorites & Studio Settings
+                    <p className={`text-xs leading-snug mt-0.5 ${isLight ? 'text-neutral-500' : 'text-white/50'}`}>
+                      Export & restore playlists, favorites & settings
                     </p>
+                    <div className="mt-1.5">
+                      <span className={`inline-block text-[10px] font-bold px-2 py-0.5 rounded-full whitespace-nowrap ${
+                        isLight ? 'bg-cyan-50 text-cyan-700' : 'bg-cyan-500/15 text-cyan-300'
+                      }`}>
+                        {playlists.length} Playlists • {tracks.filter(t => t.isFavorite).length} Liked
+                      </span>
+                    </div>
                   </div>
                 </div>
-                <div className="flex items-center gap-2 shrink-0">
-                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-cyan-500/10 text-cyan-400">
-                    {playlists.length} Playlists • {tracks.filter(t => t.isFavorite).length} Liked
-                  </span>
+                <div className="flex items-center shrink-0">
                   {expandedSection === 'backup' ? (
                     <ChevronDown className={`w-4 h-4 ${isLight ? 'text-neutral-400' : 'text-white/30'}`} />
                   ) : (
@@ -1512,7 +1516,7 @@ export const SettingsTab: React.FC = () => {
             NOVA Player
           </h2>
           <p className={`text-xs sm:text-sm mt-0.5 ${isLight ? 'text-neutral-500' : 'text-neutral-400'}`}>
-            Proxy UI High-Fidelity Audio Player
+            High-Fidelity Personal Audio Player
           </p>
         </div>
 
@@ -1562,26 +1566,11 @@ export const SettingsTab: React.FC = () => {
         </p>
 
         {/* Guarantee */}
-        <div className={`flex items-center justify-center gap-2 text-xs pt-1 ${
+        <div className={`flex flex-wrap items-center justify-center gap-1.5 text-[11px] pt-1 ${
           isLight ? 'text-neutral-600' : 'text-neutral-400'
         }`}>
-          <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" />
-          <span>Cloud Streaming & Local Playback • Zero Tracking • Studio Audio</span>
-        </div>
-
-        {/* Source Code Download for GitHub */}
-        <div className="pt-2">
-          <a
-            href="/download/source"
-            download="nova-player-source.zip"
-            className="w-full py-3 px-4 rounded-2xl bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white font-bold text-xs flex items-center justify-center gap-2 shadow-lg shadow-purple-600/25 active:scale-[0.98] transition-all"
-          >
-            <Download className="w-4 h-4" />
-            <span>Download Full Source Code (.zip for GitHub)</span>
-          </a>
-          <p className={`text-[10px] mt-1.5 ${isLight ? 'text-neutral-400' : 'text-white/40'}`}>
-            Includes Android Studio Capacitor project, GitHub Actions APK pipeline & Admin portal
-          </p>
+          <ShieldCheck className="w-4 h-4 text-emerald-500 shrink-0" />
+          <span>Cloud Streaming • Zero Tracking • Studio Audio</span>
         </div>
       </div>
 

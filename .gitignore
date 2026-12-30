@@ -20,6 +20,8 @@ android/.gradle/
 android/build/
 *.apk
 public/nova-player-source.zip
+public/assets/aistudio/
+android/app/src/main/assets/public/
 .aistudio/
 active_telegram_paths.json
 .cache_resolved_paths.json

@@ -81,7 +81,9 @@ export const OneUIHeader: React.FC<OneUIHeaderProps> = ({
           title="NOVA Natural Audio (Tap 3x to open Admin Portal)"
         >
           {/* Official Squircle Star Logo */}
-          <div className="w-9 h-9 rounded-2xl overflow-hidden shadow-lg border border-white/10 bg-black flex items-center justify-center shrink-0">
+          <div className={`w-9 h-9 rounded-2xl overflow-hidden shadow-lg border bg-black flex items-center justify-center shrink-0 ${
+            isLight ? 'border-black/10' : 'border-white/10'
+          }`}>
             <img 
               src="/logo.png" 
               alt="NOVA" 
@@ -96,7 +98,7 @@ export const OneUIHeader: React.FC<OneUIHeaderProps> = ({
             <span className={`text-base font-black tracking-wider uppercase ${isLight ? 'text-neutral-900' : 'text-white'}`}>
               NOVA
             </span>
-            <span className="text-[10px] font-bold text-emerald-400 tracking-widest uppercase mt-0.5">
+            <span className={`text-[10px] font-bold tracking-widest uppercase mt-0.5 ${isLight ? 'text-emerald-600' : 'text-emerald-400'}`}>
               NATURAL AUDIO
             </span>
           </div>
@@ -118,7 +120,11 @@ export const OneUIHeader: React.FC<OneUIHeaderProps> = ({
               onClick={onLogout}
               title="Sign out"
               aria-label="Sign out"
-              className="w-8 h-8 rounded-full border border-white/12 bg-white/5 hover:bg-white/10 text-neutral-300 hover:text-white flex items-center justify-center transition-colors"
+              className={`w-8 h-8 rounded-full border flex items-center justify-center transition-colors ${
+                isLight
+                  ? 'border-black/15 bg-black/5 hover:bg-black/10 text-neutral-700 hover:text-neutral-900'
+                  : 'border-white/12 bg-white/5 hover:bg-white/10 text-neutral-300 hover:text-white'
+              }`}
             >
               <LogOut className="w-3.5 h-3.5" />
             </button>

@@ -432,8 +432,15 @@ try {
     if (Array.isArray(dbData.tracks)) {
       // Merge with ALL_BASE_TRACKS to ensure all 150 vault songs are always present
       const existingIds = new Set(ALL_BASE_TRACKS.map(t => t.id));
-      const newTracks = dbData.tracks.filter((t: any) => !existingIds.has(t.id));
-      dynamicTracks = [...ALL_BASE_TRACKS, ...newTracks];
+      const newTracks = dbData.tracks
+        .filter((t: any) => !existingIds.has(t.id))
+        .map((t: any) => {
+          if (t?.fileId && typeof t?.audioUrl === 'string' && t.audioUrl.startsWith('https://api.telegram.org/file/bot')) {
+            return { ...t, audioUrl: `/api/telegram/audio?file_id=${encodeURIComponent(t.fileId)}` };
+          }
+          return t;
+        });
+      dynamicTracks = [...newTracks, ...ALL_BASE_TRACKS];
     }
     if (dbData.lastUpdateId) {
       lastTelegramUpdateId = dbData.lastUpdateId;
@@ -731,6 +738,8 @@ function prewarmAllTracks() {
 
 let isFetchingUpdates = false;
 let lastFetchTime = 0;
+let lastTelegramSyncAt = 0;
+let lastTelegramAddedCount = 0;
 
 // Helper: Query Telegram Bot API for new updates / files with fast timeout and non-blocking safety
 async function fetchTelegramUpdates(customToken?: string, force = false) {
@@ -852,7 +861,7 @@ async function fetchTelegramUpdates(customToken?: string, force = false) {
               duration: audio.duration || 240,
               format: ext as any,
               coverArt,
-              audioUrl: `https://api.telegram.org/file/bot${tokenToUse}/${filePath}`,
+              audioUrl: `/api/telegram/audio?file_id=${encodeURIComponent(fileId)}`,
               synthPreset: 'acoustic',
               genre: 'Telegram Cloud Music',
               folder: `NOVA Private Library / ${artist}`,
@@ -876,20 +885,22 @@ async function fetchTelegramUpdates(customToken?: string, force = false) {
       if (hasUpdates) {
         saveTracksDb();
       }
+      lastTelegramSyncAt = Date.now();
     }
   } catch (err: any) {
     if (err?.name !== 'AbortError' && !err?.message?.includes('aborted') && !err?.message?.includes('timeout')) {
       console.warn('Telegram updates check note:', err?.message || err);
     }
+  } finally {
     isFetchingUpdates = false;
   }
 }
 
 let isDeepScanning = false;
-async function deepScanChannelVault() {
+async function deepScanChannelVault(recentLimit?: number) {
   if (isDeepScanning) return;
   isDeepScanning = true;
-  console.log('[Telegram Vault Scanner] Starting full historical scan of channel...');
+  console.log(`[Telegram Vault Scanner] Starting ${recentLimit ? `recent (${recentLimit})` : 'full historical'} scan of channel...`);
   try {
     let maxId = 215;
     try {
@@ -911,10 +922,11 @@ async function deepScanChannelVault() {
       }
     } catch {}
 
-    console.log(`[Telegram Vault Scanner] Scanning message IDs from ${maxId} down to 1...`);
+    const minId = recentLimit && recentLimit > 0 ? Math.max(1, maxId - recentLimit) : 1;
+    console.log(`[Telegram Vault Scanner] Scanning message IDs from ${maxId} down to ${minId}...`);
     let addedCount = 0;
 
-    for (let mid = maxId; mid >= 1; mid--) {
+    for (let mid = maxId; mid >= minId; mid--) {
       try {
         const fwdRes = await fetch(`https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/forwardMessage`, {
           method: 'POST',
@@ -983,7 +995,11 @@ async function deepScanChannelVault() {
                     lyrics: [{ time: 0, text: `♪ ${rawTitle} - ${rawArtist} ♪` }]
                   };
 
-                  dynamicTracks.push(track);
+                  if (recentLimit && recentLimit > 0) {
+                    dynamicTracks.unshift(track);
+                  } else {
+                    dynamicTracks.push(track);
+                  }
                   addedCount++;
                   console.log(`[Telegram Vault Scanner] Added [${dynamicTracks.length}]: "${rawTitle}" by "${rawArtist}"`);
                 }
@@ -999,6 +1015,8 @@ async function deepScanChannelVault() {
       saveTracksDb();
       console.log(`[Telegram Vault Scanner] Completed! Added ${addedCount} new songs. Total dynamic tracks: ${dynamicTracks.length}`);
     }
+    lastTelegramSyncAt = Date.now();
+    lastTelegramAddedCount = addedCount;
   } catch (err) {
     console.warn('[Telegram Vault Scanner] Error:', err);
   } finally {
@@ -1085,14 +1103,20 @@ async function startServer() {
     });
   });
 
-  // Manual or automatic deep vault synchronization endpoint
-  app.get('/api/telegram/sync-vault', (req: Request, res: Response) => {
-    deepScanChannelVault().then(() => preCacheAllTracks()).catch(() => {});
-    res.json({ success: true, message: 'Telegram vault deep scan initiated in background', currentTracks: dynamicTracks.length });
+  // Manual or automatic deep vault synchronization endpoint (Admin only)
+  app.get('/api/telegram/sync-vault', requireAdminAuth, (req: Request, res: Response) => {
+    const mode = req.query.mode === 'full' ? undefined : 30;
+    deepScanChannelVault(mode).then(() => preCacheAllTracks()).catch(() => {});
+    res.json({
+      success: true,
+      mode: mode ? 'recent' : 'full',
+      message: mode ? 'Recent channel scan started in background' : 'Full Telegram vault scan started in background',
+      currentTracks: dynamicTracks.length,
+    });
   });
 
-  // Direct Download Source Code Zip Endpoint for GitHub & local export
-  app.get(['/download/source', '/nova-player-source.zip', '/download/nova-player-source.zip'], (req: Request, res: Response) => {
+  // Direct Download Source Code Zip Endpoint (Admin only)
+  app.get(['/download/source', '/nova-player-source.zip', '/download/nova-player-source.zip'], requireAdminAuth, (req: Request, res: Response) => {
     const zipPath = path.join(process.cwd(), 'public', 'nova-player-source.zip');
     if (fs.existsSync(zipPath)) {
       res.setHeader('Content-Type', 'application/zip');
@@ -2109,6 +2133,9 @@ async function startServer() {
     // Map through dynamicTracks and apply any custom overrides with direct path optimization
     let finalizedTracks = dynamicTracks.map(t => {
       const track = applyTrackOverrides(t);
+      if (track.fileId && typeof track.audioUrl === 'string' && track.audioUrl.startsWith('https://api.telegram.org/file/bot')) {
+        track.audioUrl = `/api/telegram/audio?file_id=${encodeURIComponent(track.fileId)}`;
+      }
       const p = track.filePath || (track.fileId && filePathCache[track.fileId]);
       if (p && track.audioUrl && track.audioUrl.startsWith('/api/telegram/audio') && !track.audioUrl.includes('path=')) {
         track.audioUrl = `${track.audioUrl}&path=${encodeURIComponent(p)}`;
@@ -2131,8 +2158,8 @@ async function startServer() {
     });
   });
 
-  // Manual or automatic sync trigger (validates & persists updated bot token if supplied)
-  app.post('/api/telegram/sync', async (req: Request, res: Response) => {
+  // Manual or automatic sync trigger (Admin only; validates & persists updated bot token if supplied)
+  app.post('/api/telegram/sync', requireAdminAuth, async (req: Request, res: Response) => {
     const customToken = typeof req.body?.botToken === 'string' ? req.body.botToken.trim() : (typeof req.query.bot_token === 'string' ? req.query.bot_token.trim() : '');
     const customChannel = typeof req.body?.channelId === 'string' ? req.body.channelId.trim() : '';
 
@@ -2156,8 +2183,12 @@ async function startServer() {
     }
 
     await fetchTelegramUpdates(customToken || TELEGRAM_BOT_TOKEN, true);
+    await deepScanChannelVault(25).catch(() => {});
     const finalizedTracks = dynamicTracks.map(t => {
       const track = applyTrackOverrides(t);
+      if (track.fileId && typeof track.audioUrl === 'string' && track.audioUrl.startsWith('https://api.telegram.org/file/bot')) {
+        track.audioUrl = `/api/telegram/audio?file_id=${encodeURIComponent(track.fileId)}`;
+      }
       const p = track.filePath || (track.fileId && filePathCache[track.fileId]);
       if (p && track.audioUrl && track.audioUrl.startsWith('/api/telegram/audio') && !track.audioUrl.includes('path=')) {
         track.audioUrl = `${track.audioUrl}&path=${encodeURIComponent(p)}`;
@@ -2308,6 +2339,18 @@ async function startServer() {
     const hiddenCount = Object.values(trackOverrides).filter(o => o.isHidden).length;
     const featuredCount = Object.values(trackOverrides).filter(o => o.isFeatured).length;
     const customMetadataCount = Object.keys(trackOverrides).length;
+    const registryList = Object.values(memberRegistry);
+    const membersActiveCount = registryList.filter(m => m.status === 'active').length;
+    const membersBlockedCount = registryList.filter(m => m.status === 'blocked').length;
+    const newestTrackRaw = [...dynamicTracks].sort((a, b) => (b.dateAdded || 0) - (a.dateAdded || 0))[0] || null;
+    const newestTrack = newestTrackRaw
+      ? {
+          id: newestTrackRaw.id,
+          title: newestTrackRaw.title,
+          artist: newestTrackRaw.artist,
+          dateAdded: newestTrackRaw.dateAdded || 0,
+        }
+      : null;
 
     res.json({
       success: true,
@@ -2323,6 +2366,14 @@ async function startServer() {
         channelId: TELEGRAM_CHANNEL_ID,
         botConnected: Boolean(TELEGRAM_BOT_TOKEN),
         serverUptime: Math.floor(process.uptime()),
+        membersTotalCount: registryList.length,
+        membersActiveCount,
+        membersBlockedCount,
+        emailConfigured: isGmailSmtpConfigured(),
+        emailSender: isGmailSmtpConfigured() ? (process.env.GMAIL_USER || '').trim() : '',
+        lastTelegramSyncAt,
+        lastTelegramAddedCount,
+        newestTrack,
       }
     });
   });
@@ -2331,8 +2382,8 @@ async function startServer() {
   // METADATA OVERRIDE & STUDIO ENGINE (STEP 1)
   // ==========================================
 
-  // Get all metadata overrides
-  app.get('/api/tracks/metadata', (req: Request, res: Response) => {
+  // Get all metadata overrides (Members & Admin only)
+  app.get('/api/tracks/metadata', requireMemberOrAdminSession, (req: Request, res: Response) => {
     res.json({
       success: true,
       overrides: trackOverrides,
@@ -3419,15 +3470,18 @@ async function startServer() {
     fetchTelegramUpdates().catch(() => {});
   }, 60000);
 
+  // Periodic recent channel post scan (every 3 min) so dev & published servers both stay in sync
+  setInterval(() => {
+    deepScanChannelVault(25).catch(() => {});
+  }, 180000);
+
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`NOVA Player server running on http://0.0.0.0:${PORT}`);
     setTimeout(() => {
       fetchTelegramUpdates()
+        .then(() => deepScanChannelVault(dynamicTracks.length < 20 ? undefined : 25))
         .then(() => preCacheAllTracks())
         .catch(() => {});
-      if (dynamicTracks.length < 20) {
-        deepScanChannelVault().catch(() => {});
-      }
     }, 1500);
   });
 }

@@ -92,6 +92,7 @@ interface ServerRegistryMember {
 interface AdminMembersPanelProps {
   firebaseReady: boolean;
   onRequireGoogleSignIn?: () => void;
+  themeMode?: 'light' | 'dark';
 }
 
 type FilterKey = 'all' | 'pending' | 'active' | 'blocked';
@@ -123,7 +124,9 @@ function getEmailLabel(status?: string): string {
 export const AdminMembersPanel: React.FC<AdminMembersPanelProps> = ({
   firebaseReady,
   onRequireGoogleSignIn,
+  themeMode = 'dark',
 }) => {
+  const isLight = themeMode === 'light';
   const [requests, setRequests] = useState<AccessRequestDoc[]>([]);
   const [members, setMembers] = useState<MemberDoc[]>([]);
   const [serverRegistry, setServerRegistry] = useState<Record<string, ServerRegistryMember>>({});
@@ -660,28 +663,48 @@ export const AdminMembersPanel: React.FC<AdminMembersPanelProps> = ({
     setCopiedCode(true);
   };
 
+  const cardCls = isLight
+    ? 'bg-white/58 border border-white/75 shadow-[0_12px_32px_rgba(31,38,135,0.06)] backdrop-blur-xl'
+    : 'bg-white/[0.06] border border-white/[0.12] shadow-[0_16px_40px_rgba(0,0,0,0.32)] backdrop-blur-xl';
+
+  const modalCls = isLight
+    ? 'bg-white/92 border border-white/80 text-slate-900 shadow-[0_24px_60px_rgba(15,23,42,0.18)] backdrop-blur-2xl'
+    : 'bg-[#0F1420]/95 border border-white/15 text-white shadow-[0_24px_64px_rgba(0,0,0,0.6)] backdrop-blur-2xl';
+
+  const inputCls = isLight
+    ? 'bg-white/75 border border-slate-900/12 text-slate-900 placeholder:text-slate-500 focus:outline-none focus:border-blue-600'
+    : 'bg-white/[0.06] border border-white/12 text-white placeholder:text-white/40 focus:outline-none focus:border-blue-400';
+
+  const ghostBtnCls = isLight
+    ? 'border border-slate-900/12 bg-white/60 hover:bg-white/85 text-slate-800'
+    : 'border border-white/12 bg-white/[0.05] hover:bg-white/[0.1] text-white/85';
+
+  const primaryBtnCls = isLight
+    ? 'bg-blue-600 hover:bg-blue-700 text-white shadow-sm'
+    : 'bg-blue-500 hover:bg-blue-400 text-white shadow-sm';
+
   return (
     <div className="space-y-5">
       {/* Header row */}
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
-          <h3 className="text-lg font-bold text-white tracking-tight flex items-center gap-2">
-            <Users className="w-5 h-5 text-violet-400" />
+          <h3 className={`text-xl font-bold tracking-tight flex items-center gap-2 ${isLight ? 'text-slate-900' : 'text-white'}`}>
+            <Users className={`w-5 h-5 ${isLight ? 'text-blue-600' : 'text-blue-400'}`} />
             <span>Private Members & Approvals</span>
           </h3>
-          <p className="text-xs text-neutral-400 mt-1">
+          <p className={`text-xs mt-1 ${isLight ? 'text-slate-600' : 'text-white/55'}`}>
             Approve friend requests, issue 1-device access codes, reset devices, or block accounts instantly.
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 shrink-0">
           <button
             type="button"
             onClick={() => {
               fetchEmailStatus();
               refreshServerRegistry();
             }}
-            className="min-h-[40px] px-3 rounded-xl border border-white/12 bg-white/[0.03] hover:bg-white/[0.07] text-xs font-medium text-neutral-200 inline-flex items-center gap-1.5 transition-colors"
+            className={`min-h-[40px] px-3.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${ghostBtnCls}`}
           >
             <RefreshCw className="w-3.5 h-3.5" />
             <span>Refresh</span>
@@ -691,7 +714,7 @@ export const AdminMembersPanel: React.FC<AdminMembersPanelProps> = ({
             type="button"
             onClick={() => setShowAddModal(true)}
             disabled={!firebaseReady}
-            className="min-h-[40px] px-3.5 rounded-xl bg-violet-600 hover:bg-violet-500 disabled:opacity-40 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors"
+            className={`min-h-[40px] px-4 rounded-xl disabled:opacity-40 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${primaryBtnCls}`}
           >
             <UserPlus className="w-3.5 h-3.5" />
             <span>Add Member</span>
@@ -702,10 +725,14 @@ export const AdminMembersPanel: React.FC<AdminMembersPanelProps> = ({
       {/* Gmail SMTP status strip */}
       {emailConfig && (
         <div
-          className={`px-4 py-3 rounded-xl border flex items-center gap-2.5 text-xs ${
+          className={`px-4 py-3 rounded-2xl border flex items-center gap-2.5 text-xs backdrop-blur-md ${
             emailConfig.configured
-              ? 'bg-emerald-500/[0.08] border-emerald-500/25 text-emerald-200'
-              : 'bg-amber-500/[0.08] border-amber-500/25 text-amber-200'
+              ? isLight
+                ? 'bg-emerald-500/12 border-emerald-600/25 text-emerald-900'
+                : 'bg-emerald-500/[0.1] border-emerald-400/25 text-emerald-200'
+              : isLight
+              ? 'bg-amber-500/14 border-amber-600/30 text-amber-900'
+              : 'bg-amber-500/[0.1] border-amber-400/25 text-amber-200'
           }`}
         >
           <Mail className="w-4 h-4 shrink-0" />
@@ -716,21 +743,23 @@ export const AdminMembersPanel: React.FC<AdminMembersPanelProps> = ({
           ) : (
             <span>
               Set <strong className="font-mono">GMAIL_USER</strong> and{' '}
-              <strong className="font-mono">GMAIL_APP_PASSWORD</strong> in Settings → Secrets for auto-email. Until then, approving shows a one-time Copy Code popup.
+              <strong className="font-mono">GMAIL_APP_PASSWORD</strong> in Secrets for auto-email. Until then, approving shows a one-time Copy Code popup.
             </span>
           )}
         </div>
       )}
 
-      {/* Firebase owner sign-in prompt if signed in via password only */}
+      {/* Firebase owner sign-in prompt if signed in via session only */}
       {!firebaseReady && (
-        <div className="p-4 rounded-xl bg-[#0D1017] border border-violet-500/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className={`p-4 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${cardCls}`}>
           <div className="flex items-start gap-2.5">
-            <ShieldCheck className="w-5 h-5 text-violet-400 shrink-0 mt-0.5" />
+            <ShieldCheck className={`w-5 h-5 shrink-0 mt-0.5 ${isLight ? 'text-blue-600' : 'text-blue-400'}`} />
             <div>
-              <div className="text-sm font-semibold text-white">Connect Owner Google Account</div>
-              <p className="text-xs text-neutral-400 mt-0.5">
-                Sign in with <span className="font-mono text-neutral-200">{ADMIN_OWNER_EMAIL}</span> to view live Firestore requests and save approved members securely.
+              <div className={`text-sm font-semibold ${isLight ? 'text-slate-900' : 'text-white'}`}>
+                Connect Owner Google Account
+              </div>
+              <p className={`text-xs mt-0.5 ${isLight ? 'text-slate-600' : 'text-white/55'}`}>
+                Sign in with <span className={`font-mono ${isLight ? 'text-slate-900' : 'text-white/85'}`}>{ADMIN_OWNER_EMAIL}</span> to view live Firestore requests and save approved members securely.
               </p>
             </div>
           </div>
@@ -738,7 +767,9 @@ export const AdminMembersPanel: React.FC<AdminMembersPanelProps> = ({
             <button
               type="button"
               onClick={onRequireGoogleSignIn}
-              className="min-h-[40px] px-4 rounded-xl bg-white text-black text-xs font-semibold hover:bg-neutral-200 transition-colors shrink-0"
+              className={`min-h-[40px] px-4 rounded-xl text-xs font-semibold transition-colors shrink-0 whitespace-nowrap ${
+                isLight ? 'bg-slate-900 text-white hover:bg-slate-800' : 'bg-white text-slate-950 hover:bg-neutral-200'
+              }`}
             >
               Sign in with Google
             </button>
@@ -749,31 +780,45 @@ export const AdminMembersPanel: React.FC<AdminMembersPanelProps> = ({
       {/* Toast */}
       {toast && (
         <div
-          className={`px-4 py-3 rounded-xl border text-xs font-medium flex items-center gap-2 ${
+          className={`px-4 py-3 rounded-2xl border text-xs font-medium flex items-center gap-2 backdrop-blur-md ${
             toast.type === 'success'
-              ? 'bg-emerald-500/12 border-emerald-500/30 text-emerald-200'
-              : 'bg-red-500/12 border-red-500/30 text-red-200'
+              ? isLight
+                ? 'bg-emerald-500/14 border-emerald-600/25 text-emerald-900'
+                : 'bg-emerald-500/15 border-emerald-400/30 text-emerald-200'
+              : isLight
+              ? 'bg-rose-500/14 border-rose-600/25 text-rose-900'
+              : 'bg-rose-500/15 border-rose-400/30 text-rose-200'
           }`}
         >
           {toast.type === 'success' ? (
-            <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-400" />
+            <CheckCircle2 className={`w-4 h-4 shrink-0 ${isLight ? 'text-emerald-700' : 'text-emerald-400'}`} />
           ) : (
-            <AlertCircle className="w-4 h-4 shrink-0 text-red-400" />
+            <AlertCircle className={`w-4 h-4 shrink-0 ${isLight ? 'text-rose-700' : 'text-rose-400'}`} />
           )}
           <span>{toast.text}</span>
         </div>
       )}
 
       {firestoreError && (
-        <div className="px-4 py-3 rounded-xl border bg-red-500/10 border-red-500/25 text-red-200 text-xs flex items-center gap-2">
-          <AlertCircle className="w-4 h-4 shrink-0 text-red-400" />
+        <div
+          className={`px-4 py-3 rounded-2xl border text-xs flex items-center gap-2 ${
+            isLight
+              ? 'bg-rose-500/12 border-rose-600/25 text-rose-900'
+              : 'bg-rose-500/12 border-rose-400/25 text-rose-200'
+          }`}
+        >
+          <AlertCircle className={`w-4 h-4 shrink-0 ${isLight ? 'text-rose-700' : 'text-rose-400'}`} />
           <span>{firestoreError}</span>
         </div>
       )}
 
       {/* Filter tabs + Search bar */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="flex items-center gap-1 border-b border-white/10 pb-px overflow-x-auto">
+        <div
+          className={`flex items-center gap-1 border-b pb-px overflow-x-auto no-scrollbar ${
+            isLight ? 'border-slate-900/12' : 'border-white/12'
+          }`}
+        >
           {([
             ['all', 'All', counts.all],
             ['pending', 'Pending', counts.pending],
@@ -784,85 +829,97 @@ export const AdminMembersPanel: React.FC<AdminMembersPanelProps> = ({
               key={key}
               type="button"
               onClick={() => setFilter(key)}
-              className={`px-3 py-2 text-xs font-semibold border-b-2 transition-colors whitespace-nowrap ${
+              className={`px-3 py-2 text-xs font-semibold border-b-2 transition-colors whitespace-nowrap shrink-0 ${
                 filter === key
-                  ? 'border-violet-500 text-white'
-                  : 'border-transparent text-neutral-400 hover:text-neutral-200'
+                  ? isLight
+                    ? 'border-blue-600 text-slate-900'
+                    : 'border-blue-400 text-white'
+                  : isLight
+                  ? 'border-transparent text-slate-500 hover:text-slate-900'
+                  : 'border-transparent text-white/50 hover:text-white'
               }`}
             >
-              {label} <span className="font-mono tabular-nums text-neutral-500 ml-1">{count}</span>
+              {label}{' '}
+              <span className={`font-mono tabular-nums ml-1 ${isLight ? 'text-slate-400' : 'text-white/40'}`}>
+                {count}
+              </span>
             </button>
           ))}
         </div>
 
         <div className="relative w-full sm:w-64">
-          <Search className="w-4 h-4 text-neutral-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <Search className={`w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none ${isLight ? 'text-slate-500' : 'text-white/45'}`} />
           <input
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search name or email..."
-            className="w-full min-h-[38px] pl-9 pr-3 rounded-xl bg-black border border-white/12 text-xs text-white placeholder:text-neutral-500 focus:outline-none focus:border-violet-500 transition-colors"
+            className={`w-full min-h-[38px] pl-9 pr-3 rounded-xl text-xs transition-colors backdrop-blur-md ${inputCls}`}
           />
         </div>
       </div>
 
       {/* Unified list surface */}
-      <div className="rounded-2xl bg-[#0B0E14] border border-white/10 overflow-hidden">
+      <div className={`rounded-3xl overflow-hidden ${cardCls}`}>
         {loading ? (
           <div className="p-6 space-y-3">
             {[0, 1, 2].map((idx) => (
-              <div key={idx} className="h-14 rounded-xl bg-white/[0.04] animate-pulse" />
+              <div
+                key={idx}
+                className={`h-14 rounded-2xl animate-pulse ${isLight ? 'bg-slate-900/[0.06]' : 'bg-white/[0.06]'}`}
+              />
             ))}
           </div>
         ) : visiblePending.length === 0 && visibleMembers.length === 0 ? (
           <div className="py-14 px-6 text-center space-y-2">
-            <Users className="w-7 h-7 mx-auto text-neutral-600" />
-            <p className="text-sm font-medium text-neutral-300">
+            <Users className={`w-7 h-7 mx-auto ${isLight ? 'text-slate-400' : 'text-white/30'}`} />
+            <p className={`text-sm font-semibold ${isLight ? 'text-slate-700' : 'text-white/80'}`}>
               {filter === 'pending'
                 ? 'No pending requests'
                 : filter === 'blocked'
                 ? 'No blocked members'
                 : 'No members yet'}
             </p>
-            <p className="text-xs text-neutral-500">
+            <p className={`text-xs ${isLight ? 'text-slate-500' : 'text-white/45'}`}>
               Friends who submit the Request Access form will appear here for approval.
             </p>
           </div>
         ) : (
-          <div className="divide-y divide-white/[0.07]">
+          <div className={`divide-y ${isLight ? 'divide-slate-900/[0.07]' : 'divide-white/[0.08]'}`}>
             {/* Pending Requests */}
             {visiblePending.map((reqItem) => {
               const isBusy = busyId === reqItem.id;
               return (
                 <div
                   key={`req-${reqItem.id}`}
-                  className="p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3 hover:bg-white/[0.02] transition-colors"
+                  className={`p-4 sm:px-5 flex flex-col lg:flex-row lg:items-center justify-between gap-3 transition-colors ${
+                    isLight ? 'hover:bg-white/50' : 'hover:bg-white/[0.03]'
+                  }`}
                 >
                   <div className="min-w-0 space-y-0.5">
                     <div className="flex items-center gap-2 flex-wrap">
-                      <span className="text-sm font-semibold text-white truncate">
+                      <span className={`text-sm font-semibold truncate ${isLight ? 'text-slate-900' : 'text-white'}`}>
                         {reqItem.name}
                       </span>
-                      <span className="text-[11px] font-medium text-amber-300">
+                      <span className={`text-[11px] font-semibold ${isLight ? 'text-amber-700' : 'text-amber-300'}`}>
                         · Pending Approval
                       </span>
                     </div>
-                    <div className="text-xs text-neutral-400 font-mono truncate">
+                    <div className={`text-xs font-mono truncate ${isLight ? 'text-slate-600' : 'text-white/60'}`}>
                       {reqItem.email}
                       {reqItem.phone ? ` · ${reqItem.phone}` : ''}
                     </div>
-                    <div className="text-[11px] text-neutral-500">
+                    <div className={`text-[11px] ${isLight ? 'text-slate-500' : 'text-white/45'}`}>
                       Requested {formatShortDate(reqItem.requestedAt)}
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-2 shrink-0">
+                  <div className="flex items-center gap-2 shrink-0 flex-wrap">
                     <button
                       type="button"
                       disabled={isBusy}
                       onClick={() => handleApproveRequest(reqItem)}
-                      className="min-h-[38px] px-3.5 rounded-xl bg-violet-600 hover:bg-violet-500 disabled:opacity-50 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors"
+                      className={`min-h-[38px] px-3.5 rounded-xl disabled:opacity-50 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${primaryBtnCls}`}
                     >
                       <Check className="w-3.5 h-3.5" />
                       <span>{isBusy ? 'Approving...' : 'Approve & Send Code'}</span>
@@ -880,7 +937,11 @@ export const AdminMembersPanel: React.FC<AdminMembersPanelProps> = ({
                           onConfirm: () => handleRejectRequest(reqItem),
                         })
                       }
-                      className="min-h-[38px] px-3 rounded-xl border border-white/12 text-neutral-300 hover:text-red-300 hover:border-red-500/30 text-xs font-medium transition-colors"
+                      className={`min-h-[38px] px-3 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap ${
+                        isLight
+                          ? 'border border-slate-900/12 text-slate-700 hover:text-rose-700 hover:border-rose-500/35 hover:bg-rose-50'
+                          : 'border border-white/12 text-white/75 hover:text-rose-300 hover:border-rose-400/35'
+                      }`}
                     >
                       Reject
                     </button>
@@ -896,31 +957,35 @@ export const AdminMembersPanel: React.FC<AdminMembersPanelProps> = ({
               return (
                 <div
                   key={`mem-${member.id}`}
-                  className="p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3 hover:bg-white/[0.02] transition-colors"
+                  className={`p-4 sm:px-5 flex flex-col lg:flex-row lg:items-center justify-between gap-3 transition-colors ${
+                    isLight ? 'hover:bg-white/50' : 'hover:bg-white/[0.03]'
+                  }`}
                 >
                   <div className="min-w-0 space-y-1">
                     <div className="flex items-center gap-2 flex-wrap">
-                      <span className="text-sm font-semibold text-white truncate">
+                      <span className={`text-sm font-semibold truncate ${isLight ? 'text-slate-900' : 'text-white'}`}>
                         {member.name}
                       </span>
                       <span
-                        className={`text-[11px] font-medium ${
-                          isBlocked ? 'text-red-400' : 'text-emerald-400'
+                        className={`text-[11px] font-semibold ${
+                          isBlocked
+                            ? isLight ? 'text-rose-700' : 'text-rose-400'
+                            : isLight ? 'text-emerald-700' : 'text-emerald-400'
                         }`}
                       >
                         · {isBlocked ? 'Blocked' : 'Active'}
                       </span>
-                      <span className="text-[11px] font-mono tabular-nums text-neutral-500">
+                      <span className={`text-[11px] font-mono tabular-nums ${isLight ? 'text-slate-500' : 'text-white/45'}`}>
                         · {member.codeHint}
                       </span>
                     </div>
 
-                    <div className="text-xs text-neutral-400 font-mono truncate">
+                    <div className={`text-xs font-mono truncate ${isLight ? 'text-slate-600' : 'text-white/60'}`}>
                       {member.email}
                       {member.phone ? ` · ${member.phone}` : ''}
                     </div>
 
-                    <div className="text-[11px] text-neutral-500 flex items-center gap-x-2 gap-y-0.5 flex-wrap">
+                    <div className={`text-[11px] flex items-center gap-x-2 gap-y-0.5 flex-wrap ${isLight ? 'text-slate-500' : 'text-white/45'}`}>
                       <span className="inline-flex items-center gap-1">
                         <Smartphone className="w-3 h-3" />
                         {member.liveDeviceBound
@@ -940,9 +1005,9 @@ export const AdminMembersPanel: React.FC<AdminMembersPanelProps> = ({
                       disabled={isBusy}
                       onClick={() => handleRegenerateCode(member)}
                       title="Generate new access code and revoke old sessions"
-                      className="min-h-[36px] px-2.5 rounded-lg border border-white/12 bg-white/[0.03] hover:bg-white/[0.08] text-xs font-medium text-neutral-200 inline-flex items-center gap-1 transition-colors"
+                      className={`min-h-[36px] px-2.5 rounded-xl text-xs font-medium inline-flex items-center gap-1 transition-colors whitespace-nowrap ${ghostBtnCls}`}
                     >
-                      <KeyRound className="w-3.5 h-3.5 text-violet-300" />
+                      <KeyRound className={`w-3.5 h-3.5 ${isLight ? 'text-blue-600' : 'text-blue-300'}`} />
                       <span>New Code</span>
                     </button>
 
@@ -958,9 +1023,9 @@ export const AdminMembersPanel: React.FC<AdminMembersPanelProps> = ({
                             onConfirm: () => handleResetDevice(member),
                           })
                         }
-                        className="min-h-[36px] px-2.5 rounded-lg border border-white/12 bg-white/[0.03] hover:bg-white/[0.08] text-xs font-medium text-neutral-200 inline-flex items-center gap-1 transition-colors"
+                        className={`min-h-[36px] px-2.5 rounded-xl text-xs font-medium inline-flex items-center gap-1 transition-colors whitespace-nowrap ${ghostBtnCls}`}
                       >
-                        <Smartphone className="w-3.5 h-3.5 text-cyan-300" />
+                        <Smartphone className={`w-3.5 h-3.5 ${isLight ? 'text-teal-600' : 'text-cyan-300'}`} />
                         <span>Reset Device</span>
                       </button>
                     )}
@@ -970,7 +1035,11 @@ export const AdminMembersPanel: React.FC<AdminMembersPanelProps> = ({
                         type="button"
                         disabled={isBusy}
                         onClick={() => handleSetStatus(member, 'active')}
-                        className="min-h-[36px] px-2.5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 hover:bg-emerald-500/20 text-xs font-medium text-emerald-300 inline-flex items-center gap-1 transition-colors"
+                        className={`min-h-[36px] px-2.5 rounded-xl border text-xs font-semibold inline-flex items-center gap-1 transition-colors whitespace-nowrap ${
+                          isLight
+                            ? 'border-emerald-600/30 bg-emerald-500/12 hover:bg-emerald-500/20 text-emerald-800'
+                            : 'border-emerald-400/30 bg-emerald-500/12 hover:bg-emerald-500/22 text-emerald-300'
+                        }`}
                       >
                         <ShieldCheck className="w-3.5 h-3.5" />
                         <span>Unblock</span>
@@ -988,7 +1057,11 @@ export const AdminMembersPanel: React.FC<AdminMembersPanelProps> = ({
                             onConfirm: () => handleSetStatus(member, 'blocked'),
                           })
                         }
-                        className="min-h-[36px] px-2.5 rounded-lg border border-red-500/25 bg-red-500/[0.07] hover:bg-red-500/15 text-xs font-medium text-red-300 inline-flex items-center gap-1 transition-colors"
+                        className={`min-h-[36px] px-2.5 rounded-xl border text-xs font-semibold inline-flex items-center gap-1 transition-colors whitespace-nowrap ${
+                          isLight
+                            ? 'border-rose-600/25 bg-rose-500/10 hover:bg-rose-500/18 text-rose-800'
+                            : 'border-rose-400/25 bg-rose-500/10 hover:bg-rose-500/20 text-rose-300'
+                        }`}
                       >
                         <ShieldBan className="w-3.5 h-3.5" />
                         <span>Block</span>
@@ -1008,7 +1081,11 @@ export const AdminMembersPanel: React.FC<AdminMembersPanelProps> = ({
                           onConfirm: () => handleDeleteMember(member),
                         })
                       }
-                      className="min-h-[36px] w-9 rounded-lg border border-white/10 text-neutral-400 hover:text-red-300 hover:border-red-500/30 inline-flex items-center justify-center transition-colors"
+                      className={`min-h-[36px] w-9 rounded-xl border inline-flex items-center justify-center transition-colors ${
+                        isLight
+                          ? 'border-slate-900/12 text-slate-500 hover:text-rose-700 hover:border-rose-500/35 hover:bg-rose-50'
+                          : 'border-white/12 text-white/50 hover:text-rose-300 hover:border-rose-400/35'
+                      }`}
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
@@ -1022,66 +1099,76 @@ export const AdminMembersPanel: React.FC<AdminMembersPanelProps> = ({
 
       {/* Add Member Manually Modal */}
       {showAddModal && (
-        <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
-          <div className="w-full max-w-md rounded-2xl bg-[#0D1017] border border-white/12 p-6 space-y-4">
+        <div className="fixed inset-0 z-50 bg-slate-950/50 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className={`w-full max-w-md rounded-3xl p-6 space-y-4 ${modalCls}`}>
             <div className="flex items-center justify-between">
-              <h4 className="text-base font-bold text-white">Add Private Member</h4>
+              <h4 className={`text-base font-bold ${isLight ? 'text-slate-900' : 'text-white'}`}>
+                Add Private Member
+              </h4>
               <button
                 type="button"
                 onClick={() => setShowAddModal(false)}
-                className="w-8 h-8 rounded-lg text-neutral-400 hover:text-white hover:bg-white/10 flex items-center justify-center"
+                className={`w-8 h-8 rounded-xl flex items-center justify-center transition-colors ${
+                  isLight ? 'text-slate-500 hover:text-slate-900 hover:bg-slate-900/5' : 'text-white/50 hover:text-white hover:bg-white/10'
+                }`}
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <p className="text-xs text-neutral-400">
+            <p className={`text-xs ${isLight ? 'text-slate-600' : 'text-white/60'}`}>
               Creates an approved member, generates a unique 1-device code, and emails it automatically if Gmail SMTP is set.
             </p>
             <form onSubmit={handleManualAdd} className="space-y-3">
               <div>
-                <label className="block text-xs text-neutral-300 mb-1">Full Name</label>
+                <label className={`block text-xs font-medium mb-1 ${isLight ? 'text-slate-700' : 'text-white/75'}`}>
+                  Full Name
+                </label>
                 <input
                   type="text"
                   required
                   value={addName}
                   onChange={(e) => setAddName(e.target.value)}
                   placeholder="Friend's name"
-                  className="w-full min-h-[42px] px-3 rounded-xl bg-black border border-white/12 text-sm text-white focus:outline-none focus:border-violet-500"
+                  className={`w-full min-h-[42px] px-3.5 rounded-xl text-sm ${inputCls}`}
                 />
               </div>
               <div>
-                <label className="block text-xs text-neutral-300 mb-1">Email Address</label>
+                <label className={`block text-xs font-medium mb-1 ${isLight ? 'text-slate-700' : 'text-white/75'}`}>
+                  Email Address
+                </label>
                 <input
                   type="email"
                   required
                   value={addEmail}
                   onChange={(e) => setAddEmail(e.target.value)}
                   placeholder="friend@gmail.com"
-                  className="w-full min-h-[42px] px-3 rounded-xl bg-black border border-white/12 text-sm text-white focus:outline-none focus:border-violet-500"
+                  className={`w-full min-h-[42px] px-3.5 rounded-xl text-sm ${inputCls}`}
                 />
               </div>
               <div>
-                <label className="block text-xs text-neutral-300 mb-1">Phone (Optional)</label>
+                <label className={`block text-xs font-medium mb-1 ${isLight ? 'text-slate-700' : 'text-white/75'}`}>
+                  Phone (Optional)
+                </label>
                 <input
                   type="tel"
                   value={addPhone}
                   onChange={(e) => setAddPhone(e.target.value)}
                   placeholder="+91 ..."
-                  className="w-full min-h-[42px] px-3 rounded-xl bg-black border border-white/12 text-sm text-white font-mono focus:outline-none focus:border-violet-500"
+                  className={`w-full min-h-[42px] px-3.5 rounded-xl text-sm font-mono ${inputCls}`}
                 />
               </div>
               <div className="pt-2 flex justify-end gap-2">
                 <button
                   type="button"
                   onClick={() => setShowAddModal(false)}
-                  className="min-h-[40px] px-4 rounded-xl border border-white/12 text-xs font-medium text-neutral-300 hover:text-white"
+                  className={`min-h-[40px] px-4 rounded-xl text-xs font-semibold ${ghostBtnCls}`}
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={isAdding}
-                  className="min-h-[40px] px-4 rounded-xl bg-violet-600 hover:bg-violet-500 disabled:opacity-60 text-xs font-semibold text-white"
+                  className={`min-h-[40px] px-4 rounded-xl disabled:opacity-60 text-xs font-semibold ${primaryBtnCls}`}
                 >
                   {isAdding ? 'Creating...' : 'Approve & Send Code'}
                 </button>
@@ -1093,34 +1180,42 @@ export const AdminMembersPanel: React.FC<AdminMembersPanelProps> = ({
 
       {/* One-Time Manual Access Code Modal */}
       {manualCodeModal && (
-        <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4">
-          <div className="w-full max-w-md rounded-2xl bg-[#0D1017] border border-white/12 p-6 space-y-4">
+        <div className="fixed inset-0 z-50 bg-slate-950/55 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className={`w-full max-w-md rounded-3xl p-6 space-y-4 ${modalCls}`}>
             <div className="flex items-start justify-between gap-2">
               <div>
-                <h4 className="text-base font-bold text-white">One-Time Access Code</h4>
-                <p className="text-xs text-neutral-400 mt-0.5">
+                <h4 className={`text-base font-bold ${isLight ? 'text-slate-900' : 'text-white'}`}>
+                  One-Time Access Code
+                </h4>
+                <p className={`text-xs mt-0.5 ${isLight ? 'text-slate-600' : 'text-white/55'}`}>
                   For {manualCodeModal.name} ({manualCodeModal.email})
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setManualCodeModal(null)}
-                className="w-8 h-8 rounded-lg text-neutral-400 hover:text-white hover:bg-white/10 flex items-center justify-center"
+                className={`w-8 h-8 rounded-xl flex items-center justify-center transition-colors ${
+                  isLight ? 'text-slate-500 hover:text-slate-900 hover:bg-slate-900/5' : 'text-white/50 hover:text-white hover:bg-white/10'
+                }`}
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <div className="p-4 rounded-xl bg-black border border-white/15 text-center space-y-1">
-              <div className="text-[10px] uppercase tracking-[0.16em] text-neutral-500">
+            <div
+              className={`p-4 rounded-2xl border text-center space-y-1 ${
+                isLight ? 'bg-slate-900/[0.04] border-slate-900/12' : 'bg-black/40 border-white/15'
+              }`}
+            >
+              <div className={`text-[10px] uppercase tracking-[0.16em] ${isLight ? 'text-slate-500' : 'text-white/45'}`}>
                 Access Code · Shown Once
               </div>
-              <div className="font-mono text-2xl font-bold tracking-[0.12em] text-white tabular-nums select-all">
+              <div className={`font-mono text-2xl font-bold tracking-[0.12em] tabular-nums select-all ${isLight ? 'text-slate-900' : 'text-white'}`}>
                 {manualCodeModal.code}
               </div>
             </div>
 
-            <p className="text-xs text-amber-200/90 leading-relaxed">
+            <p className={`text-xs leading-relaxed ${isLight ? 'text-amber-800' : 'text-amber-200/90'}`}>
               {manualCodeModal.reason}
             </p>
 
@@ -1128,7 +1223,7 @@ export const AdminMembersPanel: React.FC<AdminMembersPanelProps> = ({
               <button
                 type="button"
                 onClick={handleCopyCode}
-                className="min-h-[42px] px-4 rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-xs font-semibold inline-flex items-center gap-1.5"
+                className={`min-h-[42px] px-4 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 ${primaryBtnCls}`}
               >
                 {copiedCode ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
                 <span>{copiedCode ? 'Copied' : 'Copy Code'}</span>
@@ -1136,7 +1231,7 @@ export const AdminMembersPanel: React.FC<AdminMembersPanelProps> = ({
               <button
                 type="button"
                 onClick={() => setManualCodeModal(null)}
-                className="min-h-[42px] px-4 rounded-xl border border-white/12 text-neutral-300 hover:text-white text-xs font-medium"
+                className={`min-h-[42px] px-4 rounded-xl text-xs font-semibold ${ghostBtnCls}`}
               >
                 Done
               </button>
@@ -1147,11 +1242,13 @@ export const AdminMembersPanel: React.FC<AdminMembersPanelProps> = ({
 
       {/* Confirmation Dialog */}
       {confirmAction && (
-        <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
-          <div className="w-full max-w-sm rounded-2xl bg-[#0D1017] border border-white/12 p-6 space-y-4">
+        <div className="fixed inset-0 z-50 bg-slate-950/50 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className={`w-full max-w-sm rounded-3xl p-6 space-y-4 ${modalCls}`}>
             <div>
-              <h4 className="text-base font-bold text-white">{confirmAction.title}</h4>
-              <p className="text-xs text-neutral-400 mt-1.5 leading-relaxed">
+              <h4 className={`text-base font-bold ${isLight ? 'text-slate-900' : 'text-white'}`}>
+                {confirmAction.title}
+              </h4>
+              <p className={`text-xs mt-1.5 leading-relaxed ${isLight ? 'text-slate-600' : 'text-white/60'}`}>
                 {confirmAction.body}
               </p>
             </div>
@@ -1159,7 +1256,7 @@ export const AdminMembersPanel: React.FC<AdminMembersPanelProps> = ({
               <button
                 type="button"
                 onClick={() => setConfirmAction(null)}
-                className="min-h-[38px] px-4 rounded-xl border border-white/12 text-xs font-medium text-neutral-300 hover:text-white"
+                className={`min-h-[38px] px-4 rounded-xl text-xs font-semibold ${ghostBtnCls}`}
               >
                 Cancel
               </button>
@@ -1171,9 +1268,7 @@ export const AdminMembersPanel: React.FC<AdminMembersPanelProps> = ({
                   await fn();
                 }}
                 className={`min-h-[38px] px-4 rounded-xl text-xs font-semibold text-white ${
-                  confirmAction.danger
-                    ? 'bg-red-600 hover:bg-red-500'
-                    : 'bg-violet-600 hover:bg-violet-500'
+                  confirmAction.danger ? 'bg-rose-600 hover:bg-rose-500' : primaryBtnCls
                 }`}
               >
                 {confirmAction.confirmLabel}

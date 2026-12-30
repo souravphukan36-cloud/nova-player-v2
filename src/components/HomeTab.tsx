@@ -87,6 +87,7 @@ export const HomeTab: React.FC<HomeTabProps> = ({ onNavigateToLibrary }) => {
   const shelves = settings.homeShelves;
   const isPortrait = shelves.cardStyle === 'portrait';
   const isCompact = shelves.cardStyle === 'compact';
+  const isLight = settings.theme === 'light' || settings.theme === 'light-silver' || settings.theme === 'warm-light';
 
   // Recently played tracks (first 6)
   const recentlyPlayed = useMemo(() => [...tracks].sort((a, b) => (b.lastPlayed || 0) - (a.lastPlayed || 0)).slice(0, 6), [tracks]);
@@ -137,7 +138,11 @@ export const HomeTab: React.FC<HomeTabProps> = ({ onNavigateToLibrary }) => {
         {/* Liked (N) */}
         <button
           onClick={() => onNavigateToLibrary('favorites')}
-          className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-bold bg-[#1a1e28] hover:bg-[#222838] text-white border border-white/5 transition-all active:scale-95 shrink-0"
+          className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-bold border transition-all active:scale-95 shrink-0 ${
+            isLight
+              ? 'bg-neutral-100 hover:bg-neutral-200/80 text-neutral-900 border-black/10'
+              : 'bg-[#1a1e28] hover:bg-[#222838] text-white border-white/5'
+          }`}
         >
           <Heart className="w-3.5 h-3.5 text-rose-500 fill-current" />
           <span>Liked ({tracks.filter(t => t.isFavorite).length})</span>
@@ -146,7 +151,11 @@ export const HomeTab: React.FC<HomeTabProps> = ({ onNavigateToLibrary }) => {
         {/* Artists */}
         <button
           onClick={() => onNavigateToLibrary('artists')}
-          className="px-3.5 py-1.5 rounded-full text-xs font-bold bg-[#1a1e28] hover:bg-[#222838] text-white/80 hover:text-white border border-white/5 transition-all active:scale-95 shrink-0"
+          className={`px-3.5 py-1.5 rounded-full text-xs font-bold border transition-all active:scale-95 shrink-0 ${
+            isLight
+              ? 'bg-neutral-100 hover:bg-neutral-200/80 text-neutral-800 hover:text-neutral-950 border-black/10'
+              : 'bg-[#1a1e28] hover:bg-[#222838] text-white/80 hover:text-white border-white/5'
+          }`}
         >
           Artists
         </button>
@@ -154,7 +163,11 @@ export const HomeTab: React.FC<HomeTabProps> = ({ onNavigateToLibrary }) => {
         {/* Albums */}
         <button
           onClick={() => onNavigateToLibrary('albums')}
-          className="px-3.5 py-1.5 rounded-full text-xs font-bold bg-[#1a1e28] hover:bg-[#222838] text-white/80 hover:text-white border border-white/5 transition-all active:scale-95 shrink-0"
+          className={`px-3.5 py-1.5 rounded-full text-xs font-bold border transition-all active:scale-95 shrink-0 ${
+            isLight
+              ? 'bg-neutral-100 hover:bg-neutral-200/80 text-neutral-800 hover:text-neutral-950 border-black/10'
+              : 'bg-[#1a1e28] hover:bg-[#222838] text-white/80 hover:text-white border-white/5'
+          }`}
         >
           Albums
         </button>
@@ -162,10 +175,14 @@ export const HomeTab: React.FC<HomeTabProps> = ({ onNavigateToLibrary }) => {
         {/* IEM */}
         <button
           onClick={() => setIEMModalOpen(true)}
-          className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-bold bg-[#0c1f19] hover:bg-[#102b23] text-emerald-400 border border-emerald-500/30 transition-all active:scale-95 shrink-0"
+          className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-bold border transition-all active:scale-95 shrink-0 ${
+            isLight
+              ? 'bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border-emerald-500/30'
+              : 'bg-[#0c1f19] hover:bg-[#102b23] text-emerald-400 border-emerald-500/30'
+          }`}
           title="In-Ear Monitor Target Tuning"
         >
-          <Headphones className="w-3.5 h-3.5 text-emerald-400" />
+          <Headphones className={`w-3.5 h-3.5 ${isLight ? 'text-emerald-600' : 'text-emerald-400'}`} />
           <span>IEM</span>
         </button>
 
@@ -173,10 +190,14 @@ export const HomeTab: React.FC<HomeTabProps> = ({ onNavigateToLibrary }) => {
         <button
           id="btn-customize-feed"
           onClick={() => setCustomizerOpen(true)}
-          className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-bold bg-[#1a1e28] hover:bg-[#222838] text-white/90 border border-white/5 transition-all active:scale-95 shrink-0"
+          className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-bold border transition-all active:scale-95 shrink-0 ${
+            isLight
+              ? 'bg-neutral-100 hover:bg-neutral-200/80 text-neutral-900 border-black/10'
+              : 'bg-[#1a1e28] hover:bg-[#222838] text-white/90 border-white/5'
+          }`}
           title="Customize Home Feed"
         >
-          <Sliders className="w-3.5 h-3.5 text-rose-400" />
+          <Sliders className="w-3.5 h-3.5 text-rose-500" />
           <span>Customize Feed</span>
         </button>
       </div>
@@ -186,7 +207,7 @@ export const HomeTab: React.FC<HomeTabProps> = ({ onNavigateToLibrary }) => {
         <div>
           <div className="flex items-center justify-between mb-3">
             <div>
-              <h2 className="text-xl font-bold tracking-tight text-white flex items-center gap-2">
+              <h2 className={`text-xl font-bold tracking-tight flex items-center gap-2 ${isLight ? 'text-neutral-900' : 'text-white'}`}>
                 <span>Recently played</span>
                 <span className="w-1.5 h-1.5 rounded-full animate-pulse" style={{ backgroundColor: settings.accentColor }} />
               </h2>
@@ -215,7 +236,9 @@ export const HomeTab: React.FC<HomeTabProps> = ({ onNavigateToLibrary }) => {
                 >
                   {/* Card Artwork Container */}
                   <div 
-                    className={`relative w-full rounded-3xl overflow-hidden shadow-xl border border-white/10 group-hover:border-white/30 transition-all duration-300 group-hover:-translate-y-1 ${
+                    className={`relative w-full rounded-3xl overflow-hidden shadow-xl border transition-all duration-300 group-hover:-translate-y-1 ${
+                      isLight ? 'border-black/10 group-hover:border-black/25' : 'border-white/10 group-hover:border-white/30'
+                    } ${
                       isPortrait ? 'aspect-[3/4]' : 'aspect-square'
                     }`}
                   >
@@ -280,7 +303,7 @@ export const HomeTab: React.FC<HomeTabProps> = ({ onNavigateToLibrary }) => {
       {shelves.showQuickPicks && (
         <div>
           <div className="flex items-center justify-between mb-3">
-            <h2 className="text-xl font-bold tracking-tight text-white flex items-center gap-2">
+            <h2 className={`text-xl font-bold tracking-tight flex items-center gap-2 ${isLight ? 'text-neutral-900' : 'text-white'}`}>
               <span>Quick picks</span>
             </h2>
             <button 
@@ -302,7 +325,9 @@ export const HomeTab: React.FC<HomeTabProps> = ({ onNavigateToLibrary }) => {
                   onClick={() => playTrack(track, tracks)}
                   className="w-36 sm:w-40 flex-shrink-0 group cursor-pointer"
                 >
-                  <div className="relative w-full aspect-square rounded-2xl overflow-hidden shadow-lg border border-white/10 group-hover:border-white/25 transition-all duration-300 group-hover:-translate-y-1">
+                  <div className={`relative w-full aspect-square rounded-2xl overflow-hidden shadow-lg border transition-all duration-300 group-hover:-translate-y-1 ${
+                    isLight ? 'border-black/10 group-hover:border-black/25' : 'border-white/10 group-hover:border-white/25'
+                  }`}>
                     <img 
                       src={getResolvedCoverArt(track.coverArt)} 
                       alt={track.title} 
@@ -328,10 +353,12 @@ export const HomeTab: React.FC<HomeTabProps> = ({ onNavigateToLibrary }) => {
                   </div>
 
                   <div className="mt-2 px-1">
-                    <h4 className={`text-xs font-bold truncate leading-tight ${isCurrent ? 'text-emerald-400' : 'text-white'}`}>
+                    <h4 className={`text-xs font-bold truncate leading-tight ${
+                      isCurrent ? (isLight ? 'text-emerald-600' : 'text-emerald-400') : (isLight ? 'text-neutral-900' : 'text-white')
+                    }`}>
                       {track.title}
                     </h4>
-                    <p className="text-[11px] text-white/50 truncate mt-0.5">
+                    <p className={`text-[11px] truncate mt-0.5 ${isLight ? 'text-neutral-600' : 'text-white/50'}`}>
                       {track.artist}
                     </p>
                   </div>
@@ -348,7 +375,7 @@ export const HomeTab: React.FC<HomeTabProps> = ({ onNavigateToLibrary }) => {
           <div className="flex items-center justify-between mb-3">
             <div className="flex items-center gap-2">
               <Mic2 className="w-4 h-4" style={{ color: settings.accentColor }} />
-              <h2 className="text-xl font-bold tracking-tight text-white">
+              <h2 className={`text-xl font-bold tracking-tight ${isLight ? 'text-neutral-900' : 'text-white'}`}>
                 {spotlightArtist} & Legends
               </h2>
             </div>
@@ -369,9 +396,11 @@ export const HomeTab: React.FC<HomeTabProps> = ({ onNavigateToLibrary }) => {
                 onClick={() => playTrack(track, tracks)}
                 className="w-36 sm:w-40 flex-shrink-0 group cursor-pointer"
               >
-                <div className="relative w-full aspect-square rounded-2xl overflow-hidden shadow-lg border border-white/10 group-hover:border-white/30 transition-all duration-300">
+                <div className={`relative w-full aspect-square rounded-2xl overflow-hidden shadow-lg border transition-all duration-300 ${
+                  isLight ? 'border-black/10 group-hover:border-black/25' : 'border-white/10 group-hover:border-white/30'
+                }`}>
                   <img 
-                    src={track.coverArt || DEFAULT_FALLBACK_ART} 
+                    src={getResolvedCoverArt(track.coverArt)} 
                     alt={track.title} 
                     className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105" 
                     referrerPolicy="no-referrer" 
@@ -389,8 +418,8 @@ export const HomeTab: React.FC<HomeTabProps> = ({ onNavigateToLibrary }) => {
                   </div>
                 </div>
                 <div className="mt-2 px-1">
-                  <h4 className="text-xs font-bold text-white truncate">{track.title}</h4>
-                  <p className="text-[11px] text-white/50 truncate mt-0.5">{track.artist}</p>
+                  <h4 className={`text-xs font-bold truncate ${isLight ? 'text-neutral-900' : 'text-white'}`}>{track.title}</h4>
+                  <p className={`text-[11px] truncate mt-0.5 ${isLight ? 'text-neutral-600' : 'text-white/50'}`}>{track.artist}</p>
                 </div>
               </div>
             ))}
@@ -402,7 +431,7 @@ export const HomeTab: React.FC<HomeTabProps> = ({ onNavigateToLibrary }) => {
       {shelves.showAlbumsSingles && (
         <div>
           <div className="flex items-center justify-between mb-3">
-            <h2 className="text-xl font-bold tracking-tight text-white flex items-center gap-2">
+            <h2 className={`text-xl font-bold tracking-tight flex items-center gap-2 ${isLight ? 'text-neutral-900' : 'text-white'}`}>
               <span>Albums & singles</span>
             </h2>
             <button 
@@ -422,7 +451,9 @@ export const HomeTab: React.FC<HomeTabProps> = ({ onNavigateToLibrary }) => {
                 onClick={() => playTrack(track, tracks)}
                 className="w-36 sm:w-40 flex-shrink-0 group cursor-pointer"
               >
-                <div className="relative w-full aspect-square rounded-2xl overflow-hidden shadow-lg border border-white/10 group-hover:border-white/30 transition-all duration-300">
+                <div className={`relative w-full aspect-square rounded-2xl overflow-hidden shadow-lg border transition-all duration-300 ${
+                  isLight ? 'border-black/10 group-hover:border-black/25' : 'border-white/10 group-hover:border-white/30'
+                }`}>
                   <img 
                     src={getResolvedCoverArt(track.coverArt)} 
                     alt={track.album} 
@@ -442,8 +473,8 @@ export const HomeTab: React.FC<HomeTabProps> = ({ onNavigateToLibrary }) => {
                   </div>
                 </div>
                 <div className="mt-2 px-1">
-                  <h4 className="text-xs font-bold text-white truncate">{track.album}</h4>
-                  <p className="text-[11px] text-white/50 truncate mt-0.5">{track.artist}</p>
+                  <h4 className={`text-xs font-bold truncate ${isLight ? 'text-neutral-900' : 'text-white'}`}>{track.album}</h4>
+                  <p className={`text-[11px] truncate mt-0.5 ${isLight ? 'text-neutral-600' : 'text-white/50'}`}>{track.artist}</p>
                 </div>
               </div>
             ))}
@@ -453,22 +484,26 @@ export const HomeTab: React.FC<HomeTabProps> = ({ onNavigateToLibrary }) => {
 
       {/* 5. RAIN THERAPY ☘️🌧️ (FOR COZY DAYS AND ENDLESS CUPS OF TEA) (Photo 1) */}
       {shelves.showMoodTherapy && (
-        <div className="p-4 sm:p-5 rounded-3xl bg-gradient-to-r from-emerald-950/40 via-neutral-900/60 to-cyan-950/30 border border-emerald-500/20 shadow-xl">
+        <div className={`p-4 sm:p-5 rounded-3xl border shadow-xl bg-gradient-to-r ${
+          isLight
+            ? 'from-emerald-50 via-white to-cyan-50 border-emerald-200'
+            : 'from-emerald-950/40 via-neutral-900/60 to-cyan-950/30 border-emerald-500/20'
+        }`}>
           <div className="flex items-center justify-between mb-3.5">
             <div>
               <div className="flex items-center gap-2">
-                <CloudRain className="w-5 h-5 text-emerald-400 animate-bounce" style={{ animationDuration: '2s' }} />
-                <h2 className="text-lg sm:text-xl font-bold tracking-tight text-white">
+                <CloudRain className={`w-5 h-5 animate-bounce ${isLight ? 'text-emerald-600' : 'text-emerald-400'}`} style={{ animationDuration: '2s' }} />
+                <h2 className={`text-lg sm:text-xl font-bold tracking-tight ${isLight ? 'text-neutral-900' : 'text-white'}`}>
                   Rain Therapy ☘️🌧️
                 </h2>
               </div>
-              <p className="text-[11px] font-bold tracking-widest text-emerald-400/80 uppercase mt-0.5">
+              <p className={`text-[11px] font-bold tracking-widest uppercase mt-0.5 ${isLight ? 'text-emerald-700' : 'text-emerald-400/80'}`}>
                 FOR COZY DAYS AND ENDLESS CUPS OF TEA
               </p>
             </div>
             <button 
               onClick={() => onNavigateToLibrary('genres')}
-              className="text-xs font-bold text-emerald-400 hover:text-emerald-300 transition-colors"
+              className={`text-xs font-bold transition-colors ${isLight ? 'text-emerald-700 hover:text-emerald-800' : 'text-emerald-400 hover:text-emerald-300'}`}
             >
               Soundscapes
             </button>

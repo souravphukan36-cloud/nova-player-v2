@@ -512,26 +512,40 @@ export const NowPlayingModal: React.FC = () => {
 
           {/* Scrub Bar (Timeline with Elapsed & Negative Remaining Time) */}
           <div className="w-full">
-            <div className="relative group">
-              <input
-                id="np-slider-seek"
-                type="range"
-                min="0"
-                max={duration || 100}
-                step="0.5"
-                value={currentTime}
-                onChange={(e) => seek(parseFloat(e.target.value))}
-                className="w-full h-1 bg-white/20 rounded-lg cursor-pointer accent-white"
-              />
-              <div 
-                className="absolute top-0 left-0 h-1 rounded-lg pointer-events-none transition-all"
-                style={{ 
-                  width: `${duration > 0 ? (currentTime / duration) * 100 : 0}%`,
-                  backgroundColor: palette.primary || settings.accentColor 
-                }}
-              />
-            </div>
-            <div className="flex items-center justify-between mt-1 text-xs font-mono font-medium text-white/50">
+            {(() => {
+              const progressPct = duration > 0 ? Math.min(100, Math.max(0, (currentTime / duration) * 100)) : 0;
+              const barColor = palette.primary || settings.accentColor;
+              return (
+                <div className="relative h-7 flex items-center select-none group">
+                  {/* Track background */}
+                  <div className="w-full h-1.5 rounded-full bg-white/20 overflow-hidden">
+                    {/* Active progress fill */}
+                    <div
+                      className="h-full rounded-full transition-[width] duration-75"
+                      style={{ width: `${progressPct}%`, backgroundColor: barColor }}
+                    />
+                  </div>
+                  {/* Aligned thumb dot */}
+                  <div
+                    className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-3.5 h-3.5 rounded-full bg-white shadow-md pointer-events-none transition-transform group-active:scale-125"
+                    style={{ left: `${progressPct}%` }}
+                  />
+                  {/* Interactive transparent range input covering full height */}
+                  <input
+                    id="np-slider-seek"
+                    type="range"
+                    min="0"
+                    max={duration || 100}
+                    step="0.5"
+                    value={Math.min(currentTime, duration || 100)}
+                    onChange={(e) => seek(parseFloat(e.target.value))}
+                    aria-label="Seek audio position"
+                    className="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-10 m-0"
+                  />
+                </div>
+              );
+            })()}
+            <div className="flex items-center justify-between mt-0.5 text-xs font-mono font-medium text-white/50">
               <span>{formatTime(currentTime)}</span>
               <span>{formatRemainingTime(currentTime)}</span>
             </div>

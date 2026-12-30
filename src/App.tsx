@@ -213,7 +213,7 @@ const MainLayout: React.FC<MainLayoutProps> = ({ onLogout }) => {
         {/* Scrollable Tab View Area with proper bottom padding for MiniPlayer + BottomNav */}
         <main
           id="main-scroll-view"
-          className="flex-1 min-h-0 w-full overflow-y-auto overflow-x-hidden pb-40"
+          className="flex-1 min-h-0 w-full overflow-y-auto overflow-x-hidden no-scrollbar pb-40"
           style={{ WebkitOverflowScrolling: 'touch' }}
         >
           <div className="w-full px-4 sm:px-5">
