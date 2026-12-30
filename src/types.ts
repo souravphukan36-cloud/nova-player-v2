@@ -118,7 +118,7 @@ export type TelegramChannelConfig = {
 export type AudioStreamingQuality = 'data-saver' | 'standard' | 'high-res' | 'lossless';
 
 export interface SettingsState {
-  theme: 'amoled' | 'dark' | 'midnight' | 'slate' | 'light' | 'light-silver' | 'warm-light' | 'color-emerald' | 'color-violet' | 'color-sunset' | 'color-cyan';
+  theme: 'amoled' | 'dark' | 'midnight' | 'slate' | 'light' | 'light-silver' | 'warm-light' | 'warm-light-glass' | 'dark-smoked-glass' | 'color-emerald' | 'color-violet' | 'color-sunset' | 'color-cyan';
   accentColor: string;
   streamingQuality: AudioStreamingQuality; // Audio Quality: Data Saver (128k), Standard (192k), High-Res (320k), Lossless FLAC
   crossfadeSecs: number;

@@ -1,11 +1,12 @@
 import React, { useState } from 'react';
-import { Lock, Mail, User, Phone, KeyRound, CheckCircle2, AlertCircle, ShieldCheck, ArrowRight, Disc3 } from 'lucide-react';
+import { Lock, Mail, User, Phone, KeyRound, CheckCircle2, AlertCircle, ShieldCheck, ArrowRight, Disc3, Sun, Moon } from 'lucide-react';
 import {
   submitAccessRequest,
   loginWithAccessCode,
   signInAdminWithGoogle,
   ActiveSessionUser,
 } from '../services/memberAuthService';
+import { getGlassTokens, isLightTheme } from '../utils/glassTheme';
 
 interface AccessGateProps {
   onAuthenticated: (user: ActiveSessionUser) => void;
@@ -13,12 +14,42 @@ interface AccessGateProps {
   notice?: string | null;
 }
 
+function readInitialGateGlass(): 'warm-light-glass' | 'dark-smoked-glass' {
+  if (typeof window === 'undefined') return 'warm-light-glass';
+  try {
+    const raw = window.localStorage.getItem('nova_settings');
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed?.theme) {
+        return isLightTheme(parsed.theme) ? 'warm-light-glass' : 'dark-smoked-glass';
+      }
+    }
+    const adminTheme = window.localStorage.getItem('nova_admin_glass_theme');
+    if (adminTheme === 'dark') return 'dark-smoked-glass';
+  } catch {}
+  return 'warm-light-glass';
+}
+
 export const AccessGate: React.FC<AccessGateProps> = ({
   onAuthenticated,
   onOpenAdmin,
   notice,
 }) => {
+  const [gateTheme, setGateTheme] = useState<'warm-light-glass' | 'dark-smoked-glass'>(readInitialGateGlass);
   const [mode, setMode] = useState<'request' | 'code'>('code');
+
+  const isLight = gateTheme === 'warm-light-glass';
+  const glass = getGlassTokens(gateTheme);
+
+  const toggleGateTheme = () => {
+    const next = isLight ? 'dark-smoked-glass' : 'warm-light-glass';
+    setGateTheme(next);
+    try {
+      const raw = window.localStorage.getItem('nova_settings');
+      const parsed = raw ? JSON.parse(raw) : {};
+      window.localStorage.setItem('nova_settings', JSON.stringify({ ...parsed, theme: next }));
+    } catch {}
+  };
 
   // Request Access form
   const [name, setName] = useState('');
@@ -102,101 +133,141 @@ export const AccessGate: React.FC<AccessGateProps> = ({
     }
   };
 
+  const primaryBtnCls = isLight
+    ? 'bg-blue-600 hover:bg-blue-700 text-white shadow-[0_6px_18px_rgba(37,99,235,0.28)]'
+    : 'bg-blue-500 hover:bg-blue-400 text-white shadow-[0_6px_20px_rgba(59,130,246,0.32)]';
+
   return (
     <div
-      className="h-[100dvh] w-full bg-black text-white flex flex-col justify-between px-5 py-8 sm:py-12 relative overflow-y-auto overflow-x-hidden"
+      className={`h-[100dvh] w-full flex flex-col justify-between px-5 py-6 sm:py-10 relative overflow-y-auto overflow-x-hidden ${
+        isLight ? 'text-slate-900' : 'text-white'
+      }`}
       style={{ WebkitOverflowScrolling: 'touch' }}
     >
-      <div className="w-full max-w-md mx-auto flex-1 flex flex-col justify-center">
-        {/* Brand Wordmark */}
-        <div className="mb-8">
-          <div className="flex items-center gap-3 mb-5">
-            <div className="w-11 h-11 rounded-2xl bg-[#111318] border border-white/12 flex items-center justify-center">
-              <Disc3 className="w-6 h-6 text-violet-400" />
-            </div>
-            <div>
-              <h1 className="text-xl font-bold tracking-tight text-white leading-none">
-                NOVA Player
-              </h1>
-              <p className="text-xs text-neutral-400 mt-1 tracking-wide">
-                Private Library · Invite Only · 1 Device
-              </p>
-            </div>
-          </div>
-
-          <h2 className="text-[28px] sm:text-[32px] font-bold tracking-[-0.03em] leading-[1.15] text-white">
-            {mode === 'code' ? 'Enter your access code' : 'Request private access'}
-          </h2>
-          <p className="text-sm text-neutral-400 mt-2 leading-relaxed">
-            {mode === 'code'
-              ? 'Use the email you registered with and the unique code approved by the owner.'
-              : 'Send your details for approval. Once accepted, your personal access code arrives by email.'}
-          </p>
+      {/* Fixed Shared Wallpaper Backdrop */}
+      {glass.wallpaper && (
+        <div className="fixed inset-0 z-0 pointer-events-none overflow-hidden">
+          <img
+            src={glass.wallpaper}
+            alt=""
+            aria-hidden="true"
+            className="w-full h-full object-cover scale-[1.04] transition-opacity duration-500"
+          />
+          <div className={`absolute inset-0 transition-colors duration-300 ${glass.scrim}`} />
         </div>
+      )}
 
-        {/* Notice banner (e.g. revoked / device changed) */}
-        {notice && !errorMsg && (
-          <div className="mb-5 p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/25 flex items-start gap-2.5 text-[13px] text-amber-200 leading-snug">
-            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-amber-400" />
-            <span>{notice}</span>
-          </div>
-        )}
-
-        {/* Inline error */}
-        {errorMsg && (
-          <div className="mb-5 p-3.5 rounded-xl bg-red-500/10 border border-red-500/25 flex items-start gap-2.5 text-[13px] text-red-200 leading-snug">
-            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-red-400" />
-            <span>{errorMsg}</span>
-          </div>
-        )}
-
-        {/* Mode Switcher */}
-        <div
-          role="tablist"
-          aria-label="Access options"
-          className="grid grid-cols-2 p-1 rounded-xl bg-[#0E1015] border border-white/10 mb-6"
+      {/* Top Theme Toggle */}
+      <div className="relative z-10 w-full max-w-md mx-auto flex justify-end mb-3">
+        <button
+          type="button"
+          onClick={toggleGateTheme}
+          className={`px-3.5 min-h-[38px] rounded-full text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${glass.chip}`}
+          aria-label="Toggle glass theme"
         >
-          <button
-            type="button"
-            role="tab"
-            aria-selected={mode === 'code'}
-            onClick={() => handleModeSwitch('code')}
-            className={`min-h-[44px] rounded-lg text-sm font-semibold transition-colors duration-150 ${
-              mode === 'code'
-                ? 'bg-white text-black'
-                : 'text-neutral-400 hover:text-white'
-            }`}
-          >
-            Enter Code
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={mode === 'request'}
-            onClick={() => handleModeSwitch('request')}
-            className={`min-h-[44px] rounded-lg text-sm font-semibold transition-colors duration-150 ${
-              mode === 'request'
-                ? 'bg-white text-black'
-                : 'text-neutral-400 hover:text-white'
-            }`}
-          >
-            Request Access
-          </button>
-        </div>
+          {isLight ? <Moon className="w-3.5 h-3.5" /> : <Sun className="w-3.5 h-3.5" />}
+          <span>{isLight ? 'Dark Glass' : 'Light Glass'}</span>
+        </button>
+      </div>
 
-        {/* Form Card */}
-        <div className="rounded-2xl bg-[#0B0D11] border border-white/10 p-5 sm:p-6">
+      <div className="relative z-10 w-full max-w-md mx-auto flex-1 flex flex-col justify-center">
+        {/* Main Frosted Shell */}
+        <div className={`rounded-[28px] p-6 sm:p-7 ${glass.shell}`}>
+          {/* Brand Wordmark */}
+          <div className="mb-6">
+            <div className="flex items-center gap-3 mb-4">
+              <div className={`w-11 h-11 rounded-2xl flex items-center justify-center ${primaryBtnCls}`}>
+                <Disc3 className="w-6 h-6" />
+              </div>
+              <div>
+                <h1 className={`text-xl font-bold tracking-tight leading-none ${glass.heading}`}>
+                  NOVA Player
+                </h1>
+                <p className={`text-xs mt-1 tracking-wide ${glass.muted}`}>
+                  Private Library · Invite Only · 1 Device
+                </p>
+              </div>
+            </div>
+
+            <h2 className={`text-[24px] sm:text-[26px] font-bold tracking-[-0.03em] leading-[1.18] ${glass.heading}`}>
+              {mode === 'code' ? 'Enter your access code' : 'Request private access'}
+            </h2>
+            <p className={`text-xs sm:text-sm mt-1.5 leading-relaxed ${glass.muted}`}>
+              {mode === 'code'
+                ? 'Use the email you registered with and the unique code approved by the owner.'
+                : 'Send your details for approval. Once accepted, your personal access code arrives by email.'}
+            </p>
+          </div>
+
+          {/* Notice banner */}
+          {notice && !errorMsg && (
+            <div className={`mb-4 p-3 rounded-2xl border flex items-start gap-2.5 text-[12px] leading-snug ${
+              isLight
+                ? 'bg-amber-500/12 border-amber-600/25 text-amber-900'
+                : 'bg-amber-500/15 border-amber-400/30 text-amber-200'
+            }`}>
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+              <span>{notice}</span>
+            </div>
+          )}
+
+          {/* Inline error */}
+          {errorMsg && (
+            <div className={`mb-4 p-3 rounded-2xl border flex items-start gap-2.5 text-[12px] leading-snug ${
+              isLight
+                ? 'bg-rose-500/12 border-rose-600/25 text-rose-900'
+                : 'bg-rose-500/15 border-rose-400/30 text-rose-200'
+            }`}>
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+              <span>{errorMsg}</span>
+            </div>
+          )}
+
+          {/* Mode Switcher */}
+          <div
+            role="tablist"
+            aria-label="Access options"
+            className={`grid grid-cols-2 p-1 rounded-2xl mb-5 ${glass.subRow}`}
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mode === 'code'}
+              onClick={() => handleModeSwitch('code')}
+              className={`min-h-[42px] rounded-xl text-xs sm:text-sm font-semibold transition-all duration-150 ${
+                mode === 'code'
+                  ? primaryBtnCls
+                  : isLight ? 'text-slate-600 hover:text-slate-900' : 'text-white/60 hover:text-white'
+              }`}
+            >
+              Enter Code
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mode === 'request'}
+              onClick={() => handleModeSwitch('request')}
+              className={`min-h-[42px] rounded-xl text-xs sm:text-sm font-semibold transition-all duration-150 ${
+                mode === 'request'
+                  ? primaryBtnCls
+                  : isLight ? 'text-slate-600 hover:text-slate-900' : 'text-white/60 hover:text-white'
+              }`}
+            >
+              Request Access
+            </button>
+          </div>
+
           {mode === 'code' ? (
-            <form onSubmit={handleCodeLogin} className="space-y-4">
+            <form onSubmit={handleCodeLogin} className="space-y-3.5">
               <div>
                 <label
                   htmlFor="login-email"
-                  className="block text-xs font-medium text-neutral-300 mb-1.5"
+                  className={`block text-xs font-semibold mb-1.5 ${isLight ? 'text-slate-700' : 'text-white/80'}`}
                 >
                   Registered Email
                 </label>
                 <div className="relative">
-                  <Mail className="w-4 h-4 text-neutral-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <Mail className={`w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none ${glass.subtle}`} />
                   <input
                     id="login-email"
                     type="email"
@@ -205,7 +276,7 @@ export const AccessGate: React.FC<AccessGateProps> = ({
                     value={loginEmail}
                     onChange={(e) => setLoginEmail(e.target.value)}
                     placeholder="you@gmail.com"
-                    className="w-full min-h-[48px] pl-10 pr-4 rounded-xl bg-black border border-white/12 text-sm text-white placeholder:text-neutral-600 focus:outline-none focus:border-violet-500 transition-colors"
+                    className={`w-full min-h-[46px] pl-10 pr-4 rounded-xl text-sm focus:outline-none transition-colors ${glass.input}`}
                   />
                 </div>
               </div>
@@ -213,12 +284,12 @@ export const AccessGate: React.FC<AccessGateProps> = ({
               <div>
                 <label
                   htmlFor="access-code"
-                  className="block text-xs font-medium text-neutral-300 mb-1.5"
+                  className={`block text-xs font-semibold mb-1.5 ${isLight ? 'text-slate-700' : 'text-white/80'}`}
                 >
                   Access Code
                 </label>
                 <div className="relative">
-                  <KeyRound className="w-4 h-4 text-neutral-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <KeyRound className={`w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none ${glass.subtle}`} />
                   <input
                     id="access-code"
                     type="text"
@@ -229,10 +300,10 @@ export const AccessGate: React.FC<AccessGateProps> = ({
                     value={accessCode}
                     onChange={(e) => setAccessCode(e.target.value.toUpperCase())}
                     placeholder="NOVA-XXXX-XXXX"
-                    className="w-full min-h-[48px] pl-10 pr-4 rounded-xl bg-black border border-white/12 text-sm text-white placeholder:text-neutral-600 font-mono tabular-nums tracking-[0.08em] focus:outline-none focus:border-violet-500 transition-colors"
+                    className={`w-full min-h-[46px] pl-10 pr-4 rounded-xl text-sm font-mono tabular-nums tracking-[0.08em] focus:outline-none transition-colors ${glass.input}`}
                   />
                 </div>
-                <p className="mt-1.5 text-[12px] text-neutral-500 flex items-center gap-1.5">
+                <p className={`mt-1.5 text-[11px] flex items-center gap-1.5 ${glass.subtle}`}>
                   <Lock className="w-3 h-3 shrink-0" />
                   <span>Locks permanently to this device after first sign-in.</span>
                 </p>
@@ -241,31 +312,35 @@ export const AccessGate: React.FC<AccessGateProps> = ({
               <button
                 type="submit"
                 disabled={isLoggingIn}
-                className="w-full min-h-[48px] mt-2 rounded-xl bg-violet-600 hover:bg-violet-500 active:bg-violet-700 disabled:opacity-60 text-white font-semibold text-sm flex items-center justify-center gap-2 transition-colors"
+                className={`w-full min-h-[46px] mt-1 rounded-xl disabled:opacity-60 font-semibold text-sm flex items-center justify-center gap-2 transition-all active:scale-[0.98] ${primaryBtnCls}`}
               >
                 <span>{isLoggingIn ? 'Verifying code...' : 'Unlock NOVA Player'}</span>
                 {!isLoggingIn && <ArrowRight className="w-4 h-4" />}
               </button>
 
-              <p className="text-[12px] text-neutral-500 text-center leading-relaxed pt-1">
-                Can’t find your email? Check your <span className="text-neutral-300">Spam</span> or{' '}
-                <span className="text-neutral-300">Promotions</span> folder and search{' '}
-                <span className="text-neutral-300 font-medium">NOVA Player</span>.
+              <p className={`text-[11px] text-center leading-relaxed pt-1 ${glass.subtle}`}>
+                Can’t find your email? Check your <span className={`font-semibold ${glass.heading}`}>Spam</span> or{' '}
+                <span className={`font-semibold ${glass.heading}`}>Promotions</span> folder and search{' '}
+                <span className={`font-semibold ${glass.heading}`}>NOVA Player</span>.
               </p>
             </form>
           ) : reqSubmittedEmail ? (
             <div className="py-4 text-center space-y-4">
               <div className="w-12 h-12 rounded-2xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center mx-auto">
-                <CheckCircle2 className="w-6 h-6 text-emerald-400" />
+                <CheckCircle2 className={`w-6 h-6 ${isLight ? 'text-emerald-600' : 'text-emerald-400'}`} />
               </div>
               <div>
-                <h3 className="text-lg font-semibold text-white">Request received</h3>
-                <p className="text-sm text-neutral-400 mt-1.5 leading-relaxed">
+                <h3 className={`text-lg font-semibold ${glass.heading}`}>Request received</h3>
+                <p className={`text-sm mt-1.5 leading-relaxed ${glass.muted}`}>
                   We saved your request for{' '}
-                  <span className="text-white font-medium">{reqSubmittedEmail}</span>. Once the
+                  <span className={`font-semibold ${glass.heading}`}>{reqSubmittedEmail}</span>. Once the
                   owner approves it, your private code will arrive by email.
                 </p>
-                <div className="mt-3 p-3 rounded-xl bg-amber-500/10 border border-amber-500/20 text-[12px] text-amber-200 leading-relaxed text-left">
+                <div className={`mt-3 p-3 rounded-xl border text-[12px] leading-relaxed text-left ${
+                  isLight
+                    ? 'bg-amber-500/12 border-amber-600/25 text-amber-900'
+                    : 'bg-amber-500/12 border-amber-400/25 text-amber-200'
+                }`}>
                   Tip: After approval, please check both your <strong>Inbox</strong> and{' '}
                   <strong>Spam / Promotions</strong> folder (search <strong>NOVA Player</strong>)
                   and mark it <strong>Not spam</strong>.
@@ -277,22 +352,22 @@ export const AccessGate: React.FC<AccessGateProps> = ({
                   setReqSubmittedEmail(null);
                   setMode('code');
                 }}
-                className="w-full min-h-[48px] rounded-xl bg-white text-black font-semibold text-sm hover:bg-neutral-200 transition-colors"
+                className={`w-full min-h-[46px] rounded-xl font-semibold text-sm transition-colors ${primaryBtnCls}`}
               >
                 I have my code now
               </button>
             </div>
           ) : (
-            <form onSubmit={handleRequestSubmit} className="space-y-4">
+            <form onSubmit={handleRequestSubmit} className="space-y-3.5">
               <div>
                 <label
                   htmlFor="req-name"
-                  className="block text-xs font-medium text-neutral-300 mb-1.5"
+                  className={`block text-xs font-semibold mb-1.5 ${isLight ? 'text-slate-700' : 'text-white/80'}`}
                 >
                   Full Name
                 </label>
                 <div className="relative">
-                  <User className="w-4 h-4 text-neutral-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <User className={`w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none ${glass.subtle}`} />
                   <input
                     id="req-name"
                     type="text"
@@ -303,7 +378,7 @@ export const AccessGate: React.FC<AccessGateProps> = ({
                     value={name}
                     onChange={(e) => setName(e.target.value)}
                     placeholder="Your name"
-                    className="w-full min-h-[48px] pl-10 pr-4 rounded-xl bg-black border border-white/12 text-sm text-white placeholder:text-neutral-600 focus:outline-none focus:border-violet-500 transition-colors"
+                    className={`w-full min-h-[46px] pl-10 pr-4 rounded-xl text-sm focus:outline-none transition-colors ${glass.input}`}
                   />
                 </div>
               </div>
@@ -311,12 +386,12 @@ export const AccessGate: React.FC<AccessGateProps> = ({
               <div>
                 <label
                   htmlFor="req-email"
-                  className="block text-xs font-medium text-neutral-300 mb-1.5"
+                  className={`block text-xs font-semibold mb-1.5 ${isLight ? 'text-slate-700' : 'text-white/80'}`}
                 >
                   Email Address
                 </label>
                 <div className="relative">
-                  <Mail className="w-4 h-4 text-neutral-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <Mail className={`w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none ${glass.subtle}`} />
                   <input
                     id="req-email"
                     type="email"
@@ -326,7 +401,7 @@ export const AccessGate: React.FC<AccessGateProps> = ({
                     value={reqEmail}
                     onChange={(e) => setReqEmail(e.target.value)}
                     placeholder="you@gmail.com"
-                    className="w-full min-h-[48px] pl-10 pr-4 rounded-xl bg-black border border-white/12 text-sm text-white placeholder:text-neutral-600 focus:outline-none focus:border-violet-500 transition-colors"
+                    className={`w-full min-h-[46px] pl-10 pr-4 rounded-xl text-sm focus:outline-none transition-colors ${glass.input}`}
                   />
                 </div>
               </div>
@@ -334,12 +409,12 @@ export const AccessGate: React.FC<AccessGateProps> = ({
               <div>
                 <label
                   htmlFor="req-phone"
-                  className="block text-xs font-medium text-neutral-300 mb-1.5"
+                  className={`block text-xs font-semibold mb-1.5 ${isLight ? 'text-slate-700' : 'text-white/80'}`}
                 >
-                  Phone Number <span className="text-neutral-500 font-normal">(Optional)</span>
+                  Phone Number <span className={`font-normal ${glass.subtle}`}>(Optional)</span>
                 </label>
                 <div className="relative">
-                  <Phone className="w-4 h-4 text-neutral-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <Phone className={`w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none ${glass.subtle}`} />
                   <input
                     id="req-phone"
                     type="tel"
@@ -348,7 +423,7 @@ export const AccessGate: React.FC<AccessGateProps> = ({
                     value={phone}
                     onChange={(e) => setPhone(e.target.value)}
                     placeholder="+91 98765 43210"
-                    className="w-full min-h-[48px] pl-10 pr-4 rounded-xl bg-black border border-white/12 text-sm text-white placeholder:text-neutral-600 font-mono tabular-nums focus:outline-none focus:border-violet-500 transition-colors"
+                    className={`w-full min-h-[46px] pl-10 pr-4 rounded-xl text-sm font-mono tabular-nums focus:outline-none transition-colors ${glass.input}`}
                   />
                 </div>
               </div>
@@ -356,7 +431,7 @@ export const AccessGate: React.FC<AccessGateProps> = ({
               <button
                 type="submit"
                 disabled={isSubmittingReq}
-                className="w-full min-h-[48px] mt-2 rounded-xl bg-violet-600 hover:bg-violet-500 active:bg-violet-700 disabled:opacity-60 text-white font-semibold text-sm flex items-center justify-center gap-2 transition-colors"
+                className={`w-full min-h-[46px] mt-1 rounded-xl disabled:opacity-60 font-semibold text-sm flex items-center justify-center gap-2 transition-all active:scale-[0.98] ${primaryBtnCls}`}
               >
                 <span>{isSubmittingReq ? 'Sending request...' : 'Submit Access Request'}</span>
                 {!isSubmittingReq && <ArrowRight className="w-4 h-4" />}
@@ -367,20 +442,20 @@ export const AccessGate: React.FC<AccessGateProps> = ({
       </div>
 
       {/* Subtle Owner / Admin footer */}
-      <footer className="w-full max-w-md mx-auto pt-8 flex items-center justify-between gap-3 text-xs text-neutral-500">
+      <footer className="relative z-10 w-full max-w-md mx-auto pt-5 flex items-center justify-between gap-3 text-xs">
         <button
           type="button"
           onClick={handleAdminGoogleSignIn}
           disabled={isAdminSigningIn}
-          className="inline-flex items-center gap-1.5 min-h-[44px] px-2 text-neutral-400 hover:text-white transition-colors"
+          className={`inline-flex items-center gap-1.5 min-h-[40px] px-3.5 rounded-full font-semibold transition-colors ${glass.chip}`}
         >
-          <ShieldCheck className="w-4 h-4 text-violet-400" />
+          <ShieldCheck className={`w-4 h-4 ${isLight ? 'text-blue-600' : 'text-blue-400'}`} />
           <span>{isAdminSigningIn ? 'Opening Google...' : 'Owner Sign In'}</span>
         </button>
         <button
           type="button"
           onClick={onOpenAdmin}
-          className="min-h-[44px] px-2 text-neutral-500 hover:text-neutral-300 transition-colors"
+          className={`min-h-[40px] px-3.5 rounded-full font-semibold transition-colors ${glass.chip}`}
         >
           Admin Console
         </button>

@@ -1,40 +1,149 @@
-import React, { useState } from 'react';
-import { 
-  Music, 
-  Disc, 
-  User, 
-  Folder, 
-  ListMusic, 
-  Tag, 
-  Plus, 
-  ArrowUpDown, 
-  MoreVertical, 
-  Play, 
-  Heart, 
-  Trash2, 
-  X, 
-  GripVertical,
+import React, { useState, useMemo, useEffect, useRef } from 'react';
+import {
+  Music,
+  Disc,
+  User,
+  Folder,
+  ListMusic,
+  Tag,
+  Plus,
+  ArrowUpDown,
+  MoreVertical,
+  Play,
+  Shuffle,
+  Heart,
+  Trash2,
+  X,
   Check,
   ChevronRight,
   Download,
   CheckCircle2,
-  Loader2,
   Edit3,
   Save,
   HardDrive,
-  Database
+  ArrowLeft,
+  AudioLines,
+  Search as SearchIcon,
+  TrendingUp,
+  Zap,
+  Moon,
+  Guitar,
+  CloudRain,
+  Waves,
+  Leaf,
+  Drum,
 } from 'lucide-react';
 import { usePlayer } from '../context/PlayerContext';
 import { Track, Playlist, LibrarySubTab, SortOption, SortDirection } from '../types';
 import { sanitizeText } from '../utils/security';
 import { isCoverArtImage, DEFAULT_FALLBACK_ART, getResolvedCoverArt } from '../utils/dynamicColor';
 import { getOfflineStorageStats, clearOfflineAudioStorage } from '../services/storageDb';
+import { getGlassTokens, isLightTheme } from '../utils/glassTheme';
+import {
+  HoldToConfirmButton,
+  LiquidHeart,
+  OriginMenu,
+  ProgressActionButton,
+  SkeletonSongRows,
+} from './MotionPrimitives';
 
 interface LibraryTabProps {
-  initialSubTab?: LibrarySubTab;
+  initialSubTab?: LibrarySubTab | 'favorites';
+  initialArtist?: string | null;
+  onClearInitialArtist?: () => void;
+  onNavigateToSearch?: () => void;
 }
 
-export const LibraryTab: React.FC<LibraryTabProps> = ({ initialSubTab }) => {
+interface VibeFilter {
+  id: string;
+  label: string;
+  icon: React.ComponentType<{ className?: string }>;
+  matches: (t: Track) => boolean;
+}
+
+const VIBE_FILTERS: VibeFilter[] = [
+  {
+    id: 'energy',
+    label: 'High Energy',
+    icon: Zap,
+    matches: (t) => {
+      const hay = `${t.genre || ''} ${t.title || ''}`.toLowerCase();
+      return hay.includes('rock') || hay.includes('edm') || hay.includes('pop') || hay.includes('dance') || hay.includes('cyber') || hay.includes('fast');
+    },
+  },
+  {
+    id: 'latenight',
+    label: 'Late Night',
+    icon: Moon,
+    matches: (t) => {
+      const hay = `${t.genre || ''} ${t.title || ''}`.toLowerCase();
+      return hay.includes('lo-fi') || hay.includes('ambient') || hay.includes('soul') || hay.includes('night') || hay.includes('drift') || hay.includes('dream');
+    },
+  },
+  {
+    id: 'acoustic',
+    label: 'Acoustic',
+    icon: Guitar,
+    matches: (t) => {
+      const hay = `${t.genre || ''} ${t.title || ''}`.toLowerCase();
+      return hay.includes('acoustic') || hay.includes('folk') || hay.includes('classical') || hay.includes('unplugged') || hay.includes('guitar');
+    },
+  },
+  {
+    id: 'rain',
+    label: 'Rain & Lo-Fi',
+    icon: CloudRain,
+    matches: (t) => {
+      const hay = `${t.genre || ''} ${t.title || ''}`.toLowerCase();
+      return hay.includes('chill') || hay.includes('ambient') || hay.includes('rain') || hay.includes('cloud') || hay.includes('mist');
+    },
+  },
+  {
+    id: 'bass',
+    label: 'Sub-Bass',
+    icon: Waves,
+    matches: (t) => {
+      const hay = `${t.genre || ''} ${t.title || ''}`.toLowerCase();
+      return hay.includes('bass') || hay.includes('electronic') || hay.includes('cyber') || hay.includes('orbit') || hay.includes('drop');
+    },
+  },
+  {
+    id: 'zen',
+    label: 'Zen Calm',
+    icon: Leaf,
+    matches: (t) => {
+      const hay = `${t.genre || ''} ${t.title || ''}`.toLowerCase();
+      return hay.includes('healing') || hay.includes('ambient') || hay.includes('peace') || hay.includes('zen') || hay.includes('forest');
+    },
+  },
+  {
+    id: 'folk',
+    label: 'Folk & Roots',
+    icon: Drum,
+    matches: (t) => {
+      const hay = `${t.artist || ''} ${t.genre || ''}`.toLowerCase();
+      return hay.includes('sourav') || hay.includes('zubeen') || hay.includes('phukan') || hay.includes('folk') || hay.includes('bihu');
+    },
+  },
+];
+
+// Sort tracks by popularity (most played first), then favorites, then newest
+function sortByMostPlayed(list: Track[]): Track[] {
+  return [...list].sort((a, b) => {
+    const playDiff = (b.playCount || 0) - (a.playCount || 0);
+    if (playDiff !== 0) return playDiff;
+    const favDiff = (b.isFavorite ? 1 : 0) - (a.isFavorite ? 1 : 0);
+    if (favDiff !== 0) return favDiff;
+    return (b.dateAdded || 0) - (a.dateAdded || 0);
+  });
+}
+
+export const LibraryTab: React.FC<LibraryTabProps> = ({
+  initialSubTab,
+  initialArtist,
+  onClearInitialArtist,
+  onNavigateToSearch,
+}) => {
   const {
     tracks,
     playlists,
@@ -47,28 +156,30 @@ export const LibraryTab: React.FC<LibraryTabProps> = ({ initialSubTab }) => {
     deletePlaylist,
     addTrackToPlaylist,
     removeTrackFromPlaylist,
-    reorderPlaylistTracks,
     playNext,
     settings,
     downloadTrack,
     downloadedTrackIds,
-    updateTrack
+    updateTrack,
   } = usePlayer();
 
+  const isLight = isLightTheme(settings.theme);
+  const glass = getGlassTokens(settings.theme);
+  const hairline = isLight ? 'border-slate-900/[0.07]' : 'border-white/[0.08]';
+  const rowDivider = isLight ? 'divide-slate-900/[0.06]' : 'divide-white/[0.07]';
+  const rowHover = isLight ? 'hover:bg-slate-900/[0.04]' : 'hover:bg-white/[0.06]';
+  const activeAccentText = glass.isGlass
+    ? isLight ? 'text-blue-700' : 'text-blue-300'
+    : isLight ? 'text-emerald-700' : 'text-emerald-400';
+
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
+  const [downloadedFlashId, setDownloadedFlashId] = useState<string | null>(null);
   const [storageStats, setStorageStats] = useState<{ totalTracks: number; totalBytes: number } | null>(null);
   const [clearingStorage, setClearingStorage] = useState(false);
 
-  const handleClearOfflineStorage = async () => {
-    if (!window.confirm('Are you sure you want to clear all offline downloaded songs? This will free up storage space.')) {
-      return;
-    }
-    setClearingStorage(true);
-    await clearOfflineAudioStorage();
-    const stats = await getOfflineStorageStats();
-    setStorageStats(stats);
-    setClearingStorage(false);
-  };
+  const subTabBarRef = useRef<HTMLDivElement>(null);
+  const subTabRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+  const [subPillRect, setSubPillRect] = useState<{ left: number; width: number }>({ left: 0, width: 0 });
 
   // Edit track modal state
   const [editingTrack, setEditingTrack] = useState<Track | null>(null);
@@ -78,195 +189,346 @@ export const LibraryTab: React.FC<LibraryTabProps> = ({ initialSubTab }) => {
   const [editCoverArt, setEditCoverArt] = useState('');
 
   const [activeSubTab, setActiveSubTab] = useState<LibrarySubTab>(
-    initialSubTab || settings.libraryDefaultSubTab || 'songs'
+    initialSubTab && initialSubTab !== 'favorites'
+      ? initialSubTab
+      : settings.libraryDefaultSubTab || 'songs'
   );
+  const [favoritesOnly, setFavoritesOnly] = useState(initialSubTab === 'favorites');
   const [sortOption, setSortOption] = useState<SortOption>('title');
   const [sortDir, setSortDir] = useState<SortDirection>('asc');
-  
-  // Detail drilldowns
-  const [selectedAlbum, setSelectedAlbum] = useState<string | null>(null);
-  const [selectedArtist, setSelectedArtist] = useState<string | null>(null);
-  const [selectedGenre, setSelectedGenre] = useState<string | null>(null);
-  const [selectedFolder, setSelectedFolder] = useState<string | null>(null);
   const [selectedPlaylist, setSelectedPlaylist] = useState<Playlist | null>(null);
-  const [selectedCharacter, setSelectedCharacter] = useState<string | null>(null);
+  const [selectedArtistName, setSelectedArtistName] = useState<string | null>(initialArtist || null);
+  const [showAllArtistSongs, setShowAllArtistSongs] = useState(false);
+  const [selectedVibe, setSelectedVibe] = useState<string | null>(null);
+  const [visibleSingersCount, setVisibleSingersCount] = useState(8);
 
-  // Modals
+  // Sync external navigation into Library (e.g. Home -> Liked / Artists / Albums, Search -> Artist Profile)
+  useEffect(() => {
+    if (!initialSubTab) return;
+    if (initialSubTab === 'favorites') {
+      setActiveSubTab('songs');
+      setFavoritesOnly(true);
+      setSelectedPlaylist(null);
+      setSelectedArtistName(null);
+    } else {
+      setActiveSubTab(initialSubTab);
+      setFavoritesOnly(false);
+    }
+  }, [initialSubTab]);
+
+  useEffect(() => {
+    if (initialArtist) {
+      setSelectedArtistName(initialArtist);
+      setShowAllArtistSongs(false);
+      setTrackMenuId(null);
+    }
+  }, [initialArtist]);
+
+  // Modals & menus
   const [newPlaylistName, setNewPlaylistName] = useState('');
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [addToPlaylistTrack, setAddToPlaylistTrack] = useState<Track | null>(null);
   const [trackMenuId, setTrackMenuId] = useState<string | null>(null);
 
-  // Music Characters (Vibes & Moods)
-  const musicCharacters = [
-    {
-      id: 'energy',
-      name: 'High Energy',
-      tagline: 'Driving & Upbeat',
-      emoji: '⚡',
-      gradient: 'from-amber-600 via-orange-600 to-rose-700',
-      matches: (t: Track) => {
-        const g = (t.genre || '').toLowerCase();
-        const title = (t.title || '').toLowerCase();
-        return g.includes('rock') || g.includes('edm') || g.includes('pop') || g.includes('dance') || title.includes('cyber') || title.includes('fast');
-      }
-    },
-    {
-      id: 'latenight',
-      name: 'Late Night',
-      tagline: 'Soul & Melodic',
-      emoji: '🌙',
-      gradient: 'from-indigo-900 via-purple-900 to-slate-950',
-      matches: (t: Track) => {
-        const g = (t.genre || '').toLowerCase();
-        const title = (t.title || '').toLowerCase();
-        return g.includes('lo-fi') || g.includes('ambient') || g.includes('soul') || title.includes('night') || title.includes('drift') || title.includes('dream');
-      }
-    },
-    {
-      id: 'acoustic',
-      name: 'Acoustic Strings',
-      tagline: 'Pure & Organic',
-      emoji: '🎸',
-      gradient: 'from-emerald-800 via-teal-900 to-neutral-950',
-      matches: (t: Track) => {
-        const g = (t.genre || '').toLowerCase();
-        const title = (t.title || '').toLowerCase();
-        return g.includes('acoustic') || g.includes('folk') || g.includes('classical') || title.includes('unplugged') || title.includes('guitar');
-      }
-    },
-    {
-      id: 'rain',
-      name: 'Rain & Lo-Fi',
-      tagline: 'Atmospheric Chill',
-      emoji: '🌧️',
-      gradient: 'from-cyan-900 via-blue-950 to-neutral-950',
-      matches: (t: Track) => {
-        const g = (t.genre || '').toLowerCase();
-        const title = (t.title || '').toLowerCase();
-        return g.includes('chill') || g.includes('ambient') || title.includes('rain') || title.includes('cloud') || title.includes('mist');
-      }
-    },
-    {
-      id: 'bass',
-      name: '8D Sub-Bass',
-      tagline: 'Club & Drops',
-      emoji: '💥',
-      gradient: 'from-fuchsia-900 via-purple-950 to-black',
-      matches: (t: Track) => {
-        const g = (t.genre || '').toLowerCase();
-        const title = (t.title || '').toLowerCase();
-        return g.includes('bass') || g.includes('electronic') || title.includes('cyber') || title.includes('orbit') || title.includes('drop');
-      }
-    },
-    {
-      id: 'zen',
-      name: 'Zen Healing',
-      tagline: 'Peace & Serenity',
-      emoji: '🧘',
-      gradient: 'from-teal-900 via-emerald-950 to-black',
-      matches: (t: Track) => {
-        const g = (t.genre || '').toLowerCase();
-        const title = (t.title || '').toLowerCase();
-        return g.includes('healing') || g.includes('ambient') || title.includes('peace') || title.includes('zen') || title.includes('forest');
-      }
-    },
-    {
-      id: 'folk',
-      name: 'Heritage Folk',
-      tagline: 'Regional & Assamese',
-      emoji: '🥁',
-      gradient: 'from-rose-900 via-red-950 to-black',
-      matches: (t: Track) => {
-        const a = (t.artist || '').toLowerCase();
-        const g = (t.genre || '').toLowerCase();
-        return a.includes('sourav') || a.includes('zubeen') || a.includes('phukan') || g.includes('folk') || g.includes('bihu');
-      }
-    },
+  const subTabs: { id: LibrarySubTab; label: string }[] = [
+    { id: 'songs', label: 'Featured' },
+    { id: 'artists', label: 'Artists' },
+    { id: 'albums', label: 'Albums' },
+    { id: 'playlists', label: 'Playlists' },
+    { id: 'genres', label: 'Genres' },
+    { id: 'folders', label: 'Folders' },
+    { id: 'downloaded', label: 'Offline' },
   ];
 
-  const subTabs: { id: LibrarySubTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
-    { id: 'songs', label: 'Songs', icon: Music },
-    { id: 'downloaded', label: 'Downloaded', icon: Download },
-    { id: 'albums', label: 'Albums', icon: Disc },
-    { id: 'artists', label: 'Artists', icon: User },
-    { id: 'genres', label: 'Genres', icon: Tag },
-    { id: 'folders', label: 'Folders', icon: Folder },
-    { id: 'playlists', label: 'Playlists', icon: ListMusic },
-  ];
+  const PAGE_SIZE = 60;
+  const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
+  const loadMoreRef = useRef<HTMLDivElement>(null);
 
-  // Sorting
-  const sortedTracks = [...tracks].sort((a, b) => {
-    let cmp = 0;
-    if (sortOption === 'title') {
-      cmp = a.title.localeCompare(b.title);
-    } else if (sortOption === 'artist') {
-      cmp = a.artist.localeCompare(b.artist);
-    } else if (sortOption === 'dateAdded') {
-      cmp = (b.dateAdded || 0) - (a.dateAdded || 0);
-    } else if (sortOption === 'duration') {
-      cmp = a.duration - b.duration;
+  useEffect(() => {
+    setVisibleCount(PAGE_SIZE);
+    setTrackMenuId(null);
+  }, [activeSubTab, sortOption, sortDir, selectedVibe, favoritesOnly, selectedArtistName, showAllArtistSongs]);
+
+  useEffect(() => {
+    if (!trackMenuId) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setTrackMenuId(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [trackMenuId]);
+
+  const handleClearOfflineStorage = async () => {
+    setClearingStorage(true);
+    await clearOfflineAudioStorage();
+    const stats = await getOfflineStorageStats();
+    setStorageStats(stats);
+    setClearingStorage(false);
+  };
+
+  const openArtistProfile = (artistName: string) => {
+    setSelectedArtistName(artistName);
+    setShowAllArtistSongs(false);
+    setTrackMenuId(null);
+    const scroller = document.getElementById('main-scroll-view');
+    if (scroller) scroller.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const closeArtistProfile = () => {
+    setSelectedArtistName(null);
+    setShowAllArtistSongs(false);
+    setTrackMenuId(null);
+    if (onClearInitialArtist) onClearInitialArtist();
+  };
+
+  // O(1) track lookup map for playlists
+  const trackById = useMemo(() => {
+    const map = new Map<string, Track>();
+    for (const t of tracks) map.set(t.id, t);
+    return map;
+  }, [tracks]);
+
+  // Memoized sorting (used for Offline / Liked views)
+  const sortedTracks = useMemo(() => {
+    const copy = [...tracks];
+    copy.sort((a, b) => {
+      let cmp = 0;
+      if (sortOption === 'title') cmp = a.title.localeCompare(b.title);
+      else if (sortOption === 'artist') cmp = a.artist.localeCompare(b.artist);
+      else if (sortOption === 'dateAdded') cmp = (b.dateAdded || 0) - (a.dateAdded || 0);
+      else if (sortOption === 'duration') cmp = a.duration - b.duration;
+      return sortDir === 'asc' ? cmp : -cmp;
+    });
+    return copy;
+  }, [tracks, sortOption, sortDir]);
+
+  const activeVibeObj = useMemo(
+    () => VIBE_FILTERS.find((c) => c.id === selectedVibe),
+    [selectedVibe]
+  );
+
+  // Tracks filtered by optional vibe / favorites
+  const vibeFilteredTracks = useMemo(() => {
+    if (!activeVibeObj) return tracks;
+    return tracks.filter(activeVibeObj.matches);
+  }, [tracks, activeVibeObj]);
+
+  const likedTracks = useMemo(() => {
+    const list = sortedTracks.filter((t) => t.isFavorite);
+    return activeVibeObj ? list.filter(activeVibeObj.matches) : list;
+  }, [sortedTracks, activeVibeObj]);
+
+  // Top Played highlights for curated Featured Library view (never dumps all 10,000 songs)
+  const topPlayedTracks = useMemo(() => {
+    return sortByMostPlayed(vibeFilteredTracks).slice(0, 8);
+  }, [vibeFilteredTracks]);
+
+  const downloadedTracks = useMemo(
+    () => sortedTracks.filter((t) => downloadedTrackIds.has(t.id) || t.isDownloaded),
+    [sortedTracks, downloadedTrackIds]
+  );
+
+  const favoritesCount = useMemo(() => {
+    let count = 0;
+    for (const t of tracks) if (t.isFavorite) count++;
+    return count;
+  }, [tracks]);
+
+  // Single-pass vibe counts
+  const vibeCounts = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const v of VIBE_FILTERS) counts[v.id] = 0;
+    for (const t of tracks) {
+      for (const v of VIBE_FILTERS) {
+        if (v.matches(t)) counts[v.id]++;
+      }
     }
-    return sortDir === 'asc' ? cmp : -cmp;
-  });
+    return counts;
+  }, [tracks]);
 
-  const activeCharObj = musicCharacters.find(c => c.id === selectedCharacter);
-  const displayedTracks = selectedCharacter && activeCharObj 
-    ? sortedTracks.filter(activeCharObj.matches)
-    : sortedTracks;
-
-  const downloadedTracks = sortedTracks.filter(t => downloadedTrackIds.has(t.id) || t.isDownloaded);
-
-  React.useEffect(() => {
+  useEffect(() => {
     if (activeSubTab === 'downloaded') {
       getOfflineStorageStats().then(setStorageStats).catch(() => {});
     }
   }, [activeSubTab, downloadedTracks.length]);
 
-  // Groupings
-  const albums = (Array.from(new Set(tracks.map(t => t.album))) as string[]).map(albumName => {
-    const albumTracks = tracks.filter(t => t.album === albumName);
-    return {
-      name: albumName,
-      artist: albumTracks[0]?.artist || 'Various Artists',
-      coverArt: albumTracks[0]?.coverArt || '',
-      tracks: albumTracks,
-      count: albumTracks.length,
+  useEffect(() => {
+    if (selectedArtistName) return;
+    const updateSubPill = () => {
+      const btn = subTabRefs.current[activeSubTab];
+      if (!btn) return;
+      setSubPillRect({ left: btn.offsetLeft, width: btn.offsetWidth });
     };
-  });
+    updateSubPill();
+    window.addEventListener('resize', updateSubPill);
+    return () => window.removeEventListener('resize', updateSubPill);
+  }, [activeSubTab, selectedArtistName]);
 
-  const artists = (Array.from(new Set(tracks.map(t => t.artist))) as string[]).map(artistName => {
-    const artistTracks = tracks.filter(t => t.artist === artistName);
-    return {
-      name: artistName,
-      coverArt: artistTracks[0]?.coverArt || '',
-      tracks: artistTracks,
-      count: artistTracks.length,
-    };
-  });
+  // Single-pass O(N) grouping for Albums, Artists (with totalPlays & top songs!), Genres, Folders
+  const { albums, artists, artistsByName, genres, folders } = useMemo(() => {
+    const albumMap = new Map<string, Track[]>();
+    const artistMap = new Map<string, Track[]>();
+    const genreMap = new Map<string, Track[]>();
+    const folderMap = new Map<string, Track[]>();
 
-  const genres = (Array.from(new Set(tracks.map(t => t.genre))) as string[]).map(genreName => {
-    const genreTracks = tracks.filter(t => t.genre === genreName);
-    return {
-      name: genreName,
-      tracks: genreTracks,
-      count: genreTracks.length,
-    };
-  });
+    for (const t of tracks) {
+      const alb = t.album || 'Unknown Album';
+      let aList = albumMap.get(alb);
+      if (!aList) { aList = []; albumMap.set(alb, aList); }
+      aList.push(t);
 
-  const folders = (Array.from(new Set(tracks.map(t => t.folder))) as string[]).map(folderPath => {
-    const folderTracks = tracks.filter(t => t.folder === folderPath);
+      const art = t.artist || 'Indie Artist';
+      let arList = artistMap.get(art);
+      if (!arList) { arList = []; artistMap.set(art, arList); }
+      arList.push(t);
+
+      const gen = t.genre || 'Music';
+      let gList = genreMap.get(gen);
+      if (!gList) { gList = []; genreMap.set(gen, gList); }
+      gList.push(t);
+
+      const fld = t.folder || 'NOVA Private Library';
+      let fList = folderMap.get(fld);
+      if (!fList) { fList = []; folderMap.set(fld, fList); }
+      fList.push(t);
+    }
+
+    const builtArtists = Array.from(artistMap.entries())
+      .map(([name, artistTracks]) => {
+        const sortedByPlays = sortByMostPlayed(artistTracks);
+        let totalPlays = 0;
+        const albMap = new Map<string, { name: string; coverArt: string; tracks: Track[] }>();
+        for (const tr of sortedByPlays) {
+          totalPlays += tr.playCount || 0;
+          const albName = tr.album || 'Singles';
+          const existingAlb = albMap.get(albName);
+          if (existingAlb) {
+            existingAlb.tracks.push(tr);
+            if (!isCoverArtImage(existingAlb.coverArt) && isCoverArtImage(tr.coverArt)) {
+              existingAlb.coverArt = tr.coverArt;
+            }
+          } else {
+            albMap.set(albName, { name: albName, coverArt: tr.coverArt || '', tracks: [tr] });
+          }
+        }
+        return {
+          name,
+          coverArt: sortedByPlays.find((tr) => isCoverArtImage(tr.coverArt))?.coverArt || sortedByPlays[0]?.coverArt || '',
+          tracks: sortedByPlays,
+          albums: Array.from(albMap.values()),
+          totalPlays,
+          count: sortedByPlays.length,
+        };
+      })
+      .sort((a, b) => {
+        if (b.totalPlays !== a.totalPlays) return b.totalPlays - a.totalPlays;
+        return b.count - a.count;
+      });
+
+    const aByName = new Map(builtArtists.map((a) => [a.name, a]));
+
     return {
-      path: folderPath,
-      tracks: folderTracks,
-      count: folderTracks.length,
+      albums: Array.from(albumMap.entries())
+        .map(([name, albumTracks]) => ({
+          name,
+          artist: albumTracks[0]?.artist || 'Various Artists',
+          coverArt: albumTracks.find((tr) => isCoverArtImage(tr.coverArt))?.coverArt || albumTracks[0]?.coverArt || '',
+          tracks: albumTracks,
+          count: albumTracks.length,
+        }))
+        .sort((a, b) => b.count - a.count),
+      artists: builtArtists,
+      artistsByName: aByName,
+      genres: Array.from(genreMap.entries())
+        .map(([name, genreTracks]) => ({
+          name,
+          tracks: genreTracks,
+          count: genreTracks.length,
+        }))
+        .sort((a, b) => b.count - a.count),
+      folders: Array.from(folderMap.entries())
+        .map(([path, folderTracks]) => ({
+          path,
+          tracks: folderTracks,
+          count: folderTracks.length,
+        }))
+        .sort((a, b) => b.count - a.count),
     };
-  });
+  }, [tracks]);
+
+  // Curated singer-wise shelves for Featured tab (top 3 most-played songs per singer)
+  const curatedSingerShelves = useMemo(() => {
+    if (!activeVibeObj) {
+      return artists;
+    }
+    const map = new Map<string, Track[]>();
+    for (const t of vibeFilteredTracks) {
+      const art = t.artist || 'Indie Artist';
+      let list = map.get(art);
+      if (!list) { list = []; map.set(art, list); }
+      list.push(t);
+    }
+    return Array.from(map.entries())
+      .map(([name, list]) => {
+        const sorted = sortByMostPlayed(list);
+        const totalPlays = sorted.reduce((acc, tr) => acc + (tr.playCount || 0), 0);
+        return {
+          name,
+          coverArt: sorted.find((tr) => isCoverArtImage(tr.coverArt))?.coverArt || sorted[0]?.coverArt || '',
+          tracks: sorted,
+          albums: [],
+          totalPlays,
+          count: sorted.length,
+        };
+      })
+      .sort((a, b) => (b.totalPlays !== a.totalPlays ? b.totalPlays - a.totalPlays : b.count - a.count));
+  }, [artists, activeVibeObj, vibeFilteredTracks]);
+
+  const activeArtistProfile = selectedArtistName ? artistsByName.get(selectedArtistName) || null : null;
+
+  const activeTotalCount = useMemo(() => {
+    if (activeArtistProfile) {
+      return showAllArtistSongs ? activeArtistProfile.tracks.length : Math.min(10, activeArtistProfile.tracks.length);
+    }
+    switch (activeSubTab) {
+      case 'songs': return favoritesOnly ? likedTracks.length : 0;
+      case 'downloaded': return downloadedTracks.length;
+      case 'albums': return albums.length;
+      case 'artists': return artists.length;
+      case 'genres': return genres.length;
+      case 'folders': return folders.length;
+      default: return 0;
+    }
+  }, [activeArtistProfile, showAllArtistSongs, activeSubTab, favoritesOnly, likedTracks.length, downloadedTracks.length, albums.length, artists.length, genres.length, folders.length]);
+
+  const hasMoreItems = activeSubTab !== 'playlists' && visibleCount < activeTotalCount;
+
+  useEffect(() => {
+    if (!hasMoreItems) return;
+    const el = loadMoreRef.current;
+    if (!el || typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0]?.isIntersecting) {
+          setVisibleCount((prev) => Math.min(activeTotalCount, prev + PAGE_SIZE));
+        }
+      },
+      { rootMargin: '280px' }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [hasMoreItems, activeTotalCount]);
 
   const formatTime = (secs: number) => {
     const m = Math.floor(secs / 60);
     const s = Math.floor(secs % 60);
     return `${m}:${s < 10 ? '0' : ''}${s}`;
+  };
+
+  const handleShufflePlay = (list: Track[]) => {
+    if (list.length === 0) return;
+    const randomIdx = Math.floor(Math.random() * list.length);
+    playTrack(list[randomIdx], list);
   };
 
   const handleCreatePlaylist = (e: React.FormEvent) => {
@@ -279,211 +541,398 @@ export const LibraryTab: React.FC<LibraryTabProps> = ({ initialSubTab }) => {
     }
   };
 
-  return (
-    <div className="space-y-4 pb-52 px-5 select-none animate-in fade-in duration-200">
-      {/* Horizontal Sub-Tabs (Samsung Music Pill Tabs) */}
-      <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1">
-        {subTabs.map(({ id, label }) => {
-          const isActive = activeSubTab === id;
-          return (
-            <button
-              key={id}
-              onClick={() => {
-                setActiveSubTab(id);
-                setSelectedAlbum(null);
-                setSelectedArtist(null);
-                setSelectedGenre(null);
-                setSelectedFolder(null);
-                setSelectedPlaylist(null);
-              }}
-              className={`px-4 py-2 rounded-full text-xs font-bold whitespace-nowrap transition-all ${
-                isActive
-                  ? 'text-black font-extrabold shadow-md scale-105'
-                  : 'bg-white/10 text-white/70 hover:bg-white/20 hover:text-white'
-              }`}
-              style={{ backgroundColor: isActive ? settings.accentColor : undefined }}
-            >
-              {label}
-            </button>
-          );
-        })}
-      </div>
+  const renderTrackRow = (
+    track: Track,
+    idx: number,
+    queueList: Track[],
+    allowMenu: boolean,
+    options?: { showPlays?: boolean; compactRank?: boolean }
+  ) => {
+    const isCurrent = currentTrack?.id === track.id;
+    const isOffline = downloadedTrackIds.has(track.id) || Boolean(track.isDownloaded);
+    const isMenuOpen = trackMenuId === track.id;
+    const plays = track.playCount || 0;
 
-      {/* First Row: Characters of Music (Vibes & Moods Square Boxes) */}
-      {settings.libraryShowCharacterGrid !== false && !selectedAlbum && !selectedArtist && !selectedGenre && !selectedFolder && !selectedPlaylist && (
-        <div className="space-y-2.5 pt-1">
-          <div className="flex items-center justify-between">
-            <h3 className="text-xs font-bold uppercase tracking-wider text-white/70 flex items-center gap-1.5">
-              <span>Characters of Music</span>
-              <span className="text-[10px] px-1.5 py-0.2 rounded bg-white/10 text-white/60 font-normal">Vibes</span>
-            </h3>
-            {selectedCharacter && (
+    return (
+      <div
+        key={`${track.id}-${idx}`}
+        className={`relative flex items-center gap-3 px-3.5 sm:px-4 py-2.5 min-h-[62px] transition-colors ${
+          isCurrent
+            ? isLight ? 'bg-blue-500/[0.08]' : 'bg-blue-500/[0.12]'
+            : rowHover
+        }`}
+      >
+        <div
+          onClick={() => playTrack(track, queueList)}
+          className="flex items-center gap-3 min-w-0 flex-1 cursor-pointer"
+        >
+          <span
+            className={`${options?.compactRank ? 'flex' : 'hidden sm:flex'} w-5 text-[11px] font-mono tabular-nums justify-center shrink-0 ${
+              isCurrent ? activeAccentText : glass.subtle
+            }`}
+          >
+            {isCurrent && isPlaying ? <AudioLines className="w-3.5 h-3.5" /> : idx + 1}
+          </span>
+
+          <div
+            className="w-11 h-11 rounded-xl flex-shrink-0 overflow-hidden relative flex items-center justify-center shadow-sm"
+            style={{ background: isCoverArtImage(track.coverArt) ? undefined : track.coverArt }}
+          >
+            {isCoverArtImage(track.coverArt) ? (
+              <img
+                src={getResolvedCoverArt(track.coverArt)}
+                alt={track.title}
+                loading="lazy"
+                decoding="async"
+                className="w-full h-full object-cover"
+                referrerPolicy="no-referrer"
+                onError={(e) => {
+                  const img = e.currentTarget as HTMLImageElement;
+                  img.onerror = null;
+                  img.src = DEFAULT_FALLBACK_ART;
+                }}
+              />
+            ) : (
+              <Music className="w-4 h-4 text-white/75" />
+            )}
+            {!options?.compactRank && isCurrent && isPlaying && (
+              <div className="sm:hidden absolute inset-0 bg-black/45 flex items-center justify-center">
+                <AudioLines className="w-4 h-4 text-white" />
+              </div>
+            )}
+          </div>
+
+          <div className="min-w-0 flex-1">
+            <h4 className={`text-[13px] font-bold truncate ${isCurrent ? activeAccentText : glass.heading}`}>
+              {track.title}
+            </h4>
+            <p className={`text-[11px] truncate mt-0.5 tabular-nums ${glass.muted}`}>
+              {track.artist}
+              {options?.showPlays && plays > 0 && (
+                <>
+                  <span aria-hidden="true"> · </span>
+                  <span className={activeAccentText}>
+                    {plays} {plays === 1 ? 'play' : 'plays'}
+                  </span>
+                </>
+              )}
+              {!options?.showPlays && (
+                <>
+                  <span aria-hidden="true"> · </span>
+                  <span className="uppercase">{track.format}</span>
+                </>
+              )}
+              {isOffline && (
+                <>
+                  <span aria-hidden="true"> · </span>
+                  <span className={isLight ? 'text-emerald-700 font-medium' : 'text-emerald-400 font-medium'}>
+                    <CheckCircle2 className="w-2.5 h-2.5 inline mr-0.5 -mt-0.5" />Offline
+                  </span>
+                </>
+              )}
+            </p>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-0.5 shrink-0">
+          <span className={`hidden sm:inline text-[11px] font-mono tabular-nums pr-1.5 ${glass.subtle}`}>
+            {formatTime(track.duration)}
+          </span>
+
+          <LiquidHeart
+            liked={Boolean(track.isFavorite)}
+            onToggle={() => toggleFavorite(track.id)}
+            sizeClass="w-4 h-4"
+            className={`min-w-[38px] min-h-[38px] flex items-center justify-center rounded-xl ${rowHover}`}
+            inactiveClass={`${glass.subtle} hover:text-rose-500`}
+          />
+
+          {allowMenu && (
+            <div className="relative">
               <button
-                onClick={() => setSelectedCharacter(null)}
-                className="text-[11px] text-rose-400 hover:text-rose-300 font-bold"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setTrackMenuId(isMenuOpen ? null : track.id);
+                }}
+                aria-label={`More actions for ${track.title}`}
+                className={`min-w-[38px] min-h-[38px] flex items-center justify-center rounded-xl transition-colors active:scale-90 ${glass.subtle} ${rowHover}`}
               >
-                Clear Filter
+                <MoreVertical className="w-4 h-4" />
+              </button>
+
+              {isMenuOpen && (
+                <>
+                  <button
+                    type="button"
+                    aria-label="Close menu"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setTrackMenuId(null);
+                    }}
+                    className="fixed inset-0 z-30 cursor-default"
+                  />
+                  <OriginMenu
+                    origin="top right"
+                    className={`absolute right-0 top-10 z-40 w-52 rounded-2xl p-1.5 text-xs ${glass.modal}`}
+                  >
+                    <button
+                      onClick={() => {
+                        playNext(track);
+                        setTrackMenuId(null);
+                      }}
+                      className={`w-full text-left px-3 py-2.5 rounded-xl font-medium ${rowHover} ${glass.heading}`}
+                    >
+                      Play Next
+                    </button>
+                    <button
+                      onClick={() => {
+                        openArtistProfile(track.artist || 'Indie Artist');
+                      }}
+                      className={`w-full text-left px-3 py-2.5 rounded-xl font-medium ${rowHover} ${glass.heading}`}
+                    >
+                      View Artist Profile
+                    </button>
+                    <button
+                      onClick={() => {
+                        setAddToPlaylistTrack(track);
+                        setTrackMenuId(null);
+                      }}
+                      className={`w-full text-left px-3 py-2.5 rounded-xl font-medium ${rowHover} ${glass.heading}`}
+                    >
+                      Add to Playlist
+                    </button>
+                    <button
+                      onClick={() => {
+                        setEditingTrack(track);
+                        setEditTitle(track.title);
+                        setEditArtist(track.artist);
+                        setEditAlbum(track.album);
+                        setEditCoverArt(track.coverArt);
+                        setTrackMenuId(null);
+                      }}
+                      className={`w-full text-left px-3 py-2.5 rounded-xl font-medium flex items-center gap-2 ${rowHover} ${glass.heading}`}
+                    >
+                      <Edit3 className="w-3.5 h-3.5 text-blue-500" />
+                      <span>Edit Details</span>
+                    </button>
+
+                    <ProgressActionButton
+                      busy={downloadingId === track.id}
+                      done={downloadedFlashId === track.id}
+                      busyLabel="Saving..."
+                      doneLabel="Saved Offline"
+                      onClick={async () => {
+                        setDownloadingId(track.id);
+                        try {
+                          await downloadTrack(track);
+                          setDownloadedFlashId(track.id);
+                          window.setTimeout(() => {
+                            setDownloadedFlashId((prev) => (prev === track.id ? null : prev));
+                            setTrackMenuId((prev) => (prev === track.id ? null : prev));
+                          }, 700);
+                        } finally {
+                          setDownloadingId(null);
+                        }
+                      }}
+                      className={`w-full text-left px-3 py-2.5 rounded-xl font-medium flex items-center justify-between ${rowHover} ${glass.heading}`}
+                      barClassName={isLight ? 'bg-blue-500/20' : 'bg-blue-400/25'}
+                      idleContent={
+                        <span className="flex items-center justify-between w-full gap-2">
+                          <span>{isOffline ? 'Redownload' : 'Save Offline'}</span>
+                          {isOffline ? (
+                            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" />
+                          ) : (
+                            <Download className={`w-3.5 h-3.5 ${glass.muted}`} />
+                          )}
+                        </span>
+                      }
+                    />
+
+                    {tracks.length > 1 && (
+                      <HoldToConfirmButton
+                        holdMs={950}
+                        confirmLabel="Hold to delete..."
+                        onConfirm={() => {
+                          deleteTrack(track.id);
+                          setTrackMenuId(null);
+                        }}
+                        className="w-full text-left px-3 py-2.5 rounded-xl hover:bg-rose-500/12 text-rose-500 font-semibold mt-0.5"
+                        fillClassName="bg-rose-500/25"
+                      >
+                        Hold to Delete
+                      </HoldToConfirmButton>
+                    )}
+                  </OriginMenu>
+                </>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  };
+
+  // === FULL ARTIST PROFILE VIEW ===
+  if (activeArtistProfile) {
+    const profileSongs = showAllArtistSongs
+      ? activeArtistProfile.tracks.slice(0, visibleCount)
+      : activeArtistProfile.tracks.slice(0, 10);
+
+    return (
+      <div className="space-y-5 pb-52 px-4 sm:px-6 select-none nova-handoff">
+        {/* Back Row */}
+        <div className="pt-1 flex items-center justify-between gap-3">
+          <button
+            onClick={closeArtistProfile}
+            className={`px-3.5 min-h-[38px] rounded-xl text-xs font-bold flex items-center gap-1.5 transition-transform active:scale-95 ${glass.chip}`}
+          >
+            <ArrowLeft className="w-4 h-4" />
+            <span>Back</span>
+          </button>
+          {onNavigateToSearch && (
+            <button
+              onClick={onNavigateToSearch}
+              className={`px-3.5 min-h-[38px] rounded-xl text-xs font-semibold flex items-center gap-1.5 ${glass.chip}`}
+            >
+              <SearchIcon className="w-3.5 h-3.5" />
+              <span>Search All</span>
+            </button>
+          )}
+        </div>
+
+        {/* Artist Profile Hero Card */}
+        <div className={`p-5 sm:p-6 rounded-3xl ${glass.card}`}>
+          <div className="flex flex-col sm:flex-row sm:items-center gap-5">
+            <div
+              className="w-24 h-24 sm:w-28 sm:h-28 rounded-full overflow-hidden shadow-lg shrink-0 flex items-center justify-center border border-white/25"
+              style={{ background: isCoverArtImage(activeArtistProfile.coverArt) ? undefined : activeArtistProfile.coverArt }}
+            >
+              {isCoverArtImage(activeArtistProfile.coverArt) ? (
+                <img
+                  src={getResolvedCoverArt(activeArtistProfile.coverArt)}
+                  alt={activeArtistProfile.name}
+                  decoding="async"
+                  className="w-full h-full object-cover"
+                  referrerPolicy="no-referrer"
+                  onError={(e) => {
+                    const img = e.currentTarget as HTMLImageElement;
+                    img.onerror = null;
+                    img.src = DEFAULT_FALLBACK_ART;
+                  }}
+                />
+              ) : (
+                <User className="w-10 h-10 text-white/85" />
+              )}
+            </div>
+
+            <div className="min-w-0 flex-1 space-y-3">
+              <div>
+                <p className={`text-[11px] font-semibold ${activeAccentText}`}>Artist profile</p>
+                <h2 className={`text-2xl sm:text-3xl font-extrabold tracking-tight leading-tight truncate ${glass.heading}`}>
+                  {activeArtistProfile.name}
+                </h2>
+                <p className={`text-xs sm:text-[13px] mt-1 tabular-nums ${glass.muted}`}>
+                  {activeArtistProfile.count} {activeArtistProfile.count === 1 ? 'song' : 'songs'}
+                  <span aria-hidden="true"> · </span>
+                  {activeArtistProfile.albums.length} {activeArtistProfile.albums.length === 1 ? 'album' : 'albums'}
+                  <span aria-hidden="true"> · </span>
+                  {activeArtistProfile.totalPlays.toLocaleString()} {activeArtistProfile.totalPlays === 1 ? 'play' : 'plays'}
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  onClick={() => playTrack(activeArtistProfile.tracks[0], activeArtistProfile.tracks)}
+                  className={`px-5 min-h-[40px] rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-sm transition-transform active:scale-95 ${
+                    glass.isGlass ? 'bg-blue-600 text-white' : 'text-black'
+                  }`}
+                  style={!glass.isGlass ? { backgroundColor: settings.accentColor } : undefined}
+                >
+                  <Play className="w-3.5 h-3.5 fill-current" />
+                  <span>Play Top</span>
+                </button>
+                <button
+                  onClick={() => handleShufflePlay(activeArtistProfile.tracks)}
+                  className={`px-4 min-h-[40px] rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-transform active:scale-95 ${glass.chip}`}
+                >
+                  <Shuffle className="w-3.5 h-3.5" />
+                  <span>Shuffle</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Popular / Most Played Songs */}
+        <section className="space-y-3">
+          <div className="flex items-baseline justify-between gap-2">
+            <h3 className={`text-base font-extrabold tracking-tight flex items-center gap-2 ${glass.heading}`}>
+              <TrendingUp className={`w-4 h-4 ${activeAccentText}`} />
+              <span>{showAllArtistSongs ? 'All songs' : 'Most played'}</span>
+            </h3>
+            {activeArtistProfile.tracks.length > 10 && (
+              <button
+                onClick={() => setShowAllArtistSongs((prev) => !prev)}
+                className={`text-xs font-semibold ${activeAccentText} hover:underline`}
+              >
+                {showAllArtistSongs ? 'Show top 10' : `Show all ${activeArtistProfile.tracks.length}`}
               </button>
             )}
           </div>
 
-          <div className="flex items-center gap-3 overflow-x-auto no-scrollbar pb-1.5 -mx-5 px-5">
-            {musicCharacters.map((char) => {
-              const isSelected = selectedCharacter === char.id;
-              const matchingCount = tracks.filter(char.matches).length;
-              return (
-                <div
-                  key={char.id}
-                  onClick={() => {
-                    setSelectedCharacter(isSelected ? null : char.id);
-                  }}
-                  className={`flex-shrink-0 w-28 h-28 sm:w-32 sm:h-32 rounded-2xl p-3 flex flex-col justify-between cursor-pointer border transition-all ${
-                    isSelected
-                      ? 'ring-2 ring-emerald-400 scale-105 shadow-xl'
-                      : 'border-white/10 hover:border-white/25 active:scale-95'
-                  } bg-gradient-to-br ${char.gradient}`}
-                >
-                  {/* Top row: Emoji & Count */}
-                  <div className="flex items-center justify-between">
-                    <span className="text-2xl">{char.emoji}</span>
-                    <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-black/40 text-white/90 font-mono font-bold">
-                      {matchingCount}
-                    </span>
-                  </div>
-
-                  {/* Bottom info */}
-                  <div>
-                    <h4 className="text-xs font-bold text-white leading-tight drop-shadow-md">{char.name}</h4>
-                    <p className="text-[9px] text-white/70 line-clamp-1 leading-tight mt-0.5">{char.tagline}</p>
-                  </div>
-                </div>
-              );
-            })}
+          <div className={`rounded-3xl overflow-visible ${glass.card}`}>
+            <div className={`divide-y ${rowDivider}`}>
+              {profileSongs.map((track, idx) =>
+                renderTrackRow(track, idx, activeArtistProfile.tracks, true, {
+                  showPlays: true,
+                  compactRank: true,
+                })
+              )}
+            </div>
           </div>
 
-          {/* Active Character Filter Banner */}
-          {selectedCharacter && activeCharObj && (
-            <div className="flex items-center justify-between p-2.5 rounded-2xl bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 text-xs">
-              <div className="flex items-center gap-2">
-                <span className="text-base">{activeCharObj.emoji}</span>
-                <span className="font-bold">{activeCharObj.name} ({displayedTracks.length} tracks)</span>
-              </div>
-              <div className="flex items-center gap-2">
-                {displayedTracks.length > 0 && (
-                  <button
-                    onClick={() => playTrack(displayedTracks[0], displayedTracks)}
-                    className="px-2.5 py-1 rounded-full bg-emerald-500 text-black font-extrabold text-[10px] active:scale-95 shadow"
-                  >
-                    Play All
-                  </button>
-                )}
-                <button
-                  onClick={() => setSelectedCharacter(null)}
-                  className="p-1 text-white/60 hover:text-white"
-                >
-                  ✕
-                </button>
-              </div>
+          {showAllArtistSongs && visibleCount < activeArtistProfile.tracks.length && (
+            <div ref={loadMoreRef} className="pt-1 flex justify-center">
+              <button
+                onClick={() => setVisibleCount((prev) => Math.min(activeArtistProfile.tracks.length, prev + PAGE_SIZE))}
+                className={`px-5 py-2.5 rounded-xl text-xs font-bold ${glass.chip}`}
+              >
+                Load more ({activeArtistProfile.tracks.length - visibleCount} remaining)
+              </button>
             </div>
           )}
-        </div>
-      )}
+        </section>
 
-      {/* Sort & Count Header Bar */}
-      <div className="flex items-center justify-between py-1 text-xs text-white/60">
-        <span>
-          {activeSubTab === 'songs' && `${displayedTracks.length} Songs${selectedCharacter ? ' (Filtered)' : ''}`}
-          {activeSubTab === 'downloaded' && `${downloadedTracks.length} Offline Tracks (Saved on Device)`}
-          {activeSubTab === 'albums' && `${albums.length} Albums`}
-          {activeSubTab === 'artists' && `${artists.length} Artists`}
-          {activeSubTab === 'genres' && `${genres.length} Genres`}
-          {activeSubTab === 'folders' && `${folders.length} Folders`}
-          {activeSubTab === 'playlists' && `${playlists.length} Playlists`}
-        </span>
+        {/* Artist Albums & Releases */}
+        {activeArtistProfile.albums.length > 0 && (
+          <section className="space-y-3">
+            <div className="flex items-baseline justify-between">
+              <h3 className={`text-base font-extrabold tracking-tight ${glass.heading}`}>
+                Albums & releases
+              </h3>
+              <span className={`text-xs tabular-nums ${glass.subtle}`}>
+                {activeArtistProfile.albums.length}
+              </span>
+            </div>
 
-        {(activeSubTab === 'songs' || activeSubTab === 'downloaded') && (
-          <div className="flex items-center gap-2">
-            <ArrowUpDown className="w-3 h-3 text-white/40" />
-            <select
-              value={sortOption}
-              onChange={(e) => setSortOption(e.target.value as SortOption)}
-              className="bg-neutral-900 border border-white/10 rounded-lg px-2 py-1 text-white text-xs focus:outline-none"
-            >
-              <option value="title">Name (A-Z)</option>
-              <option value="dateAdded">Date Added</option>
-              <option value="duration">Duration</option>
-              <option value="artist">Artist</option>
-            </select>
-            <button
-              onClick={() => setSortDir(d => d === 'asc' ? 'desc' : 'asc')}
-              className="p-1 rounded bg-white/10 text-[10px] font-bold uppercase"
-            >
-              {sortDir}
-            </button>
-          </div>
-        )}
-
-        {activeSubTab === 'playlists' && (
-          <button
-            onClick={() => setShowCreateModal(true)}
-            className="flex items-center gap-1 text-xs font-bold px-3 py-1.5 rounded-full text-black shadow-md"
-            style={{ backgroundColor: settings.accentColor }}
-          >
-            <Plus className="w-3.5 h-3.5" />
-            <span>New Playlist</span>
-          </button>
-        )}
-      </div>
-
-      {/* Detail drilldown back button if viewing specific album/artist/genre/folder/playlist */}
-      {(selectedAlbum || selectedArtist || selectedGenre || selectedFolder || selectedPlaylist) && (
-        <div className="flex items-center justify-between p-3 rounded-2xl bg-white/10 mb-2">
-          <div>
-            <span className="text-[10px] uppercase font-bold text-white/50">Viewing Filter</span>
-            <h3 className="text-sm font-bold text-white">
-              {selectedAlbum || selectedArtist || selectedGenre || selectedFolder || selectedPlaylist?.name}
-            </h3>
-          </div>
-          <button
-            onClick={() => {
-              setSelectedAlbum(null);
-              setSelectedArtist(null);
-              setSelectedGenre(null);
-              setSelectedFolder(null);
-              setSelectedPlaylist(null);
-            }}
-            className="text-xs px-2.5 py-1 rounded-full bg-white/10 hover:bg-white/20 text-white"
-          >
-            Back to All
-          </button>
-        </div>
-      )}
-
-      {/* 1. SONGS SUBTAB */}
-      {activeSubTab === 'songs' && (
-        <div className="space-y-1">
-          {displayedTracks.map((track, idx) => {
-            const isCurrent = currentTrack?.id === track.id;
-            return (
-              <div
-                key={track.id}
-                className={`flex items-center justify-between p-2.5 rounded-2xl transition-colors group ${
-                  isCurrent ? 'bg-white/10 border border-white/15' : 'hover:bg-white/5'
-                }`}
-              >
-                <div
-                  onClick={() => playTrack(track, displayedTracks)}
-                  className="flex items-center gap-3 min-w-0 flex-1 cursor-pointer pr-2"
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
+              {activeArtistProfile.albums.slice(0, 12).map((alb) => (
+                <button
+                  key={alb.name}
+                  onClick={() => playTrack(alb.tracks[0], alb.tracks)}
+                  className={`p-3 rounded-2xl text-left transition-all hover:-translate-y-0.5 active:scale-[0.98] group ${glass.card} ${glass.cardHover}`}
                 >
-                  <div 
-                    className="w-11 h-11 rounded-xl flex-shrink-0 shadow-md overflow-hidden relative flex items-center justify-center text-xs font-bold text-white"
-                    style={{ background: track.coverArt }}
+                  <div
+                    className="w-full aspect-square rounded-xl mb-2.5 shadow-sm relative overflow-hidden flex items-center justify-center"
+                    style={{ background: isCoverArtImage(alb.coverArt) ? undefined : alb.coverArt }}
                   >
-                    {isCoverArtImage(track.coverArt) ? (
-                      <img 
-                        src={getResolvedCoverArt(track.coverArt)} 
-                        alt={track.title} 
-                        className="w-full h-full object-cover" 
+                    {isCoverArtImage(alb.coverArt) ? (
+                      <img
+                        src={getResolvedCoverArt(alb.coverArt)}
+                        alt={alb.name}
+                        loading="lazy"
+                        decoding="async"
+                        className="w-full h-full object-cover"
                         referrerPolicy="no-referrer"
                         onError={(e) => {
                           const img = e.currentTarget as HTMLImageElement;
@@ -491,494 +940,743 @@ export const LibraryTab: React.FC<LibraryTabProps> = ({ initialSubTab }) => {
                           img.src = DEFAULT_FALLBACK_ART;
                         }}
                       />
-                    ) : null}
-                    {isCurrent && isPlaying && (
-                      <div className="absolute inset-0 bg-black/40 backdrop-blur-[1px] flex items-center justify-center">
-                        <div className="w-2.5 h-2.5 rounded-full animate-ping" style={{ backgroundColor: settings.accentColor }} />
-                      </div>
+                    ) : (
+                      <Disc className="w-8 h-8 text-white/75" />
                     )}
                   </div>
+                  <h4 className={`text-[13px] font-bold truncate ${glass.heading}`}>{alb.name}</h4>
+                  <p className={`text-[11px] truncate tabular-nums mt-0.5 ${glass.muted}`}>
+                    {alb.tracks.length} {alb.tracks.length === 1 ? 'track' : 'tracks'}
+                  </p>
+                </button>
+              ))}
+            </div>
+          </section>
+        )}
 
-                  <div className="min-w-0 flex-1">
-                    <h4 
-                      className={`text-xs font-bold truncate ${isCurrent ? 'text-white' : 'text-white/90'}`}
-                      style={{ color: isCurrent ? settings.accentColor : undefined }}
-                    >
-                      {track.title}
-                    </h4>
-                    <div className="text-[11px] text-white/50 flex items-center gap-1.5 mt-0.5 min-w-0">
-                      <span className="truncate max-w-[150px] sm:max-w-[220px]">{track.artist}</span>
-                      <span className="shrink-0">•</span>
-                      <span className="shrink-0 uppercase text-[9px] px-1.5 py-0.2 rounded bg-white/10 text-white/70 font-mono font-medium">{track.format}</span>
-                      {(downloadedTrackIds.has(track.id) || track.isDownloaded) && (
-                        <span className="shrink-0 text-[9px] font-bold px-1.5 py-0.2 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 flex items-center gap-0.5">
-                          <CheckCircle2 className="w-2.5 h-2.5" />
-                          <span>Offline</span>
-                        </span>
-                      )}
-                    </div>
-                  </div>
+        {/* Modals rendered here too so editing/playlist add works inside Artist Profile */}
+        {addToPlaylistTrack && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 animate-in fade-in">
+            <div className={`w-full max-w-sm rounded-3xl p-6 space-y-4 ${glass.modal}`}>
+              <div className="flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <h3 className={`text-base font-bold ${glass.heading}`}>Add to Playlist</h3>
+                  <p className={`text-xs truncate ${glass.muted}`}>{addToPlaylistTrack.title}</p>
                 </div>
-
-                <div className="flex items-center gap-1.5">
-                  <span className="text-[11px] font-mono text-white/40">{formatTime(track.duration)}</span>
-
-                  <button
-                    onClick={() => toggleFavorite(track.id)}
-                    className={`p-2 rounded-full hover:bg-white/10 transition-colors ${
-                      track.isFavorite ? 'text-rose-500' : 'text-white/40 hover:text-white'
-                    }`}
-                    title="Toggle Favorite"
-                  >
-                    <Heart className={`w-4 h-4 ${track.isFavorite ? 'fill-current' : ''}`} />
-                  </button>
-
-                  <div className="relative">
-                    <button
-                      onClick={() => setTrackMenuId(trackMenuId === track.id ? null : track.id)}
-                      className="p-2 rounded-full hover:bg-white/10 text-white/40 hover:text-white"
-                    >
-                      <MoreVertical className="w-4 h-4" />
-                    </button>
-
-                    {trackMenuId === track.id && (
-                      <div className="absolute right-0 top-8 z-30 w-48 rounded-2xl bg-neutral-900 border border-white/15 p-1.5 shadow-2xl text-xs animate-in zoom-in-95">
-                        <button
-                          onClick={() => {
-                            playNext(track);
-                            setTrackMenuId(null);
-                          }}
-                          className="w-full text-left px-3 py-2 rounded-xl hover:bg-white/10 text-white"
-                        >
-                          Play Next
-                        </button>
-                        <button
-                          onClick={() => {
-                            setAddToPlaylistTrack(track);
-                            setTrackMenuId(null);
-                          }}
-                          className="w-full text-left px-3 py-2 rounded-xl hover:bg-white/10 text-white"
-                        >
-                          Add to Playlist...
-                        </button>
-                        <button
-                          onClick={() => {
-                            setEditingTrack(track);
-                            setEditTitle(track.title);
-                            setEditArtist(track.artist);
-                            setEditAlbum(track.album);
-                            setEditCoverArt(track.coverArt);
-                            setTrackMenuId(null);
-                          }}
-                          className="w-full text-left px-3 py-2 rounded-xl hover:bg-white/10 text-white flex items-center gap-1.5"
-                        >
-                          <Edit3 className="w-3.5 h-3.5 text-emerald-400" />
-                          <span>Edit Song Details</span>
-                        </button>
-
-                        {/* Offline Download Option */}
-                        <button
-                          disabled={downloadingId === track.id}
-                          onClick={async () => {
-                            setDownloadingId(track.id);
-                            try {
-                              await downloadTrack(track);
-                            } finally {
-                              setDownloadingId(null);
-                              setTrackMenuId(null);
-                            }
-                          }}
-                          className="w-full text-left px-3 py-2 rounded-xl hover:bg-white/10 text-white flex items-center justify-between"
-                        >
-                          <span>{downloadedTrackIds.has(track.id) || track.isDownloaded ? 'Redownload Track' : 'Download Offline'}</span>
-                          {downloadingId === track.id ? (
-                            <Loader2 className="w-3.5 h-3.5 animate-spin text-white" />
-                          ) : (downloadedTrackIds.has(track.id) || track.isDownloaded) ? (
-                            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
-                          ) : (
-                            <Download className="w-3.5 h-3.5 text-white/60" />
-                          )}
-                        </button>
-
-                        {tracks.length > 1 && (
-                          <button
-                            onClick={() => {
-                              deleteTrack(track.id);
-                              setTrackMenuId(null);
-                            }}
-                            className="w-full text-left px-3 py-2 rounded-xl hover:bg-rose-500/20 text-rose-400"
-                          >
-                            Delete Track
-                          </button>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                </div>
+                <button onClick={() => setAddToPlaylistTrack(null)} className={`p-1 rounded-lg ${glass.muted} ${rowHover}`}>
+                  <X className="w-5 h-5" />
+                </button>
               </div>
+              <div className={`rounded-2xl overflow-hidden max-h-60 overflow-y-auto no-scrollbar divide-y ${rowDivider} border ${hairline}`}>
+                {playlists.map((pl) => {
+                  const has = pl.trackIds.includes(addToPlaylistTrack.id);
+                  return (
+                    <button
+                      key={pl.id}
+                      onClick={() => {
+                        if (!has) addTrackToPlaylist(pl.id, addToPlaylistTrack.id);
+                        setAddToPlaylistTrack(null);
+                      }}
+                      className={`w-full flex items-center justify-between px-4 py-3 text-left transition-colors ${rowHover}`}
+                    >
+                      <div className="min-w-0">
+                        <h4 className={`text-xs font-bold truncate ${glass.heading}`}>{pl.name}</h4>
+                        <p className={`text-[11px] tabular-nums ${glass.muted}`}>{pl.trackIds.length} tracks</p>
+                      </div>
+                      {has ? (
+                        <span className="text-[11px] text-emerald-500 font-bold flex items-center gap-1">
+                          <Check className="w-3.5 h-3.5" /> Added
+                        </span>
+                      ) : (
+                        <span className={`text-xs font-semibold ${glass.muted}`}>Add</span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {editingTrack && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/65 backdrop-blur-md animate-in fade-in duration-200">
+            <div className={`w-full max-w-md rounded-3xl p-6 space-y-4 ${glass.modal}`}>
+              <div className={`flex items-center justify-between pb-3 border-b ${hairline}`}>
+                <h3 className={`text-base font-bold ${glass.heading}`}>Edit Song Details</h3>
+                <button onClick={() => setEditingTrack(null)} className={`p-1 rounded-lg ${glass.muted} ${rowHover}`}>
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  await updateTrack(editingTrack.id, {
+                    title: editTitle.trim(),
+                    artist: editArtist.trim(),
+                    album: editAlbum.trim(),
+                    coverArt: editCoverArt.trim(),
+                  });
+                  setEditingTrack(null);
+                }}
+                className="space-y-3.5"
+              >
+                <div>
+                  <label className={`block text-[11px] font-semibold mb-1.5 ${glass.muted}`}>Song Title</label>
+                  <input
+                    type="text"
+                    value={editTitle}
+                    onChange={(e) => setEditTitle(e.target.value)}
+                    className={`w-full px-3.5 py-2.5 rounded-xl text-sm focus:outline-none ${glass.input}`}
+                    required
+                  />
+                </div>
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div>
+                    <label className={`block text-[11px] font-semibold mb-1.5 ${glass.muted}`}>Artist</label>
+                    <input
+                      type="text"
+                      value={editArtist}
+                      onChange={(e) => setEditArtist(e.target.value)}
+                      className={`w-full px-3.5 py-2.5 rounded-xl text-sm focus:outline-none ${glass.input}`}
+                      required
+                    />
+                  </div>
+                  <div>
+                    <label className={`block text-[11px] font-semibold mb-1.5 ${glass.muted}`}>Album</label>
+                    <input
+                      type="text"
+                      value={editAlbum}
+                      onChange={(e) => setEditAlbum(e.target.value)}
+                      className={`w-full px-3.5 py-2.5 rounded-xl text-sm focus:outline-none ${glass.input}`}
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label className={`block text-[11px] font-semibold mb-1.5 ${glass.muted}`}>Cover Art URL</label>
+                  <div className="flex items-center gap-2.5">
+                    <img
+                      src={isCoverArtImage(editCoverArt) ? getResolvedCoverArt(editCoverArt) : DEFAULT_FALLBACK_ART}
+                      alt="Cover preview"
+                      className={`w-11 h-11 rounded-xl object-cover border shrink-0 ${hairline}`}
+                    />
+                    <input
+                      type="text"
+                      value={editCoverArt}
+                      onChange={(e) => setEditCoverArt(e.target.value)}
+                      className={`flex-1 px-3.5 py-2.5 rounded-xl text-xs focus:outline-none ${glass.input}`}
+                    />
+                  </div>
+                </div>
+                <div className="flex items-center justify-end gap-2 pt-2">
+                  <button type="button" onClick={() => setEditingTrack(null)} className={`px-4 py-2.5 rounded-xl text-xs font-semibold ${glass.chip}`}>
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    className={`flex items-center gap-1.5 px-5 py-2.5 rounded-xl text-xs font-bold shadow-md ${
+                      glass.isGlass ? 'bg-blue-600 text-white hover:bg-blue-500' : 'text-black'
+                    }`}
+                    style={!glass.isGlass ? { backgroundColor: settings.accentColor } : undefined}
+                  >
+                    <Save className="w-3.5 h-3.5" />
+                    <span>Save Changes</span>
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        )}
+
+        <div className="h-28 w-full" aria-hidden="true" />
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-5 pb-52 px-4 sm:px-6 select-none nova-handoff">
+      {/* Library Editorial Header */}
+      <div className="pt-1 flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+        <div className="min-w-0">
+          <h2 className={`text-2xl sm:text-3xl font-extrabold tracking-tight leading-none ${glass.heading}`}>
+            Library
+          </h2>
+          <p className={`text-xs sm:text-[13px] mt-1.5 tabular-nums ${glass.muted}`}>
+            {artists.length.toLocaleString()} singers · {albums.length.toLocaleString()} albums · {favoritesCount.toLocaleString()} liked
+          </p>
+        </div>
+
+        {/* Primary Action Controls */}
+        <div className="flex items-center gap-2 shrink-0">
+          {activeSubTab === 'playlists' ? (
+            <button
+              onClick={() => setShowCreateModal(true)}
+              className={`px-4 min-h-[40px] rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-sm transition-transform active:scale-95 ${
+                glass.isGlass ? 'bg-blue-600 text-white' : 'text-black'
+              }`}
+              style={!glass.isGlass ? { backgroundColor: settings.accentColor } : undefined}
+            >
+              <Plus className="w-4 h-4" />
+              <span>New Playlist</span>
+            </button>
+          ) : (
+            <>
+              <button
+                onClick={() => {
+                  const list = activeSubTab === 'downloaded'
+                    ? downloadedTracks
+                    : favoritesOnly
+                      ? likedTracks
+                      : topPlayedTracks;
+                  if (list.length > 0) playTrack(list[0], list);
+                }}
+                className={`px-4 min-h-[40px] rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-sm transition-transform active:scale-95 ${
+                  glass.isGlass ? 'bg-blue-600 text-white' : 'text-black'
+                }`}
+                style={!glass.isGlass ? { backgroundColor: settings.accentColor } : undefined}
+              >
+                <Play className="w-3.5 h-3.5 fill-current" />
+                <span>Play Top</span>
+              </button>
+              <button
+                onClick={() =>
+                  handleShufflePlay(
+                    activeSubTab === 'downloaded'
+                      ? downloadedTracks
+                      : favoritesOnly
+                        ? likedTracks
+                        : vibeFilteredTracks
+                  )
+                }
+                aria-label="Shuffle play"
+                className={`px-3.5 min-h-[40px] rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-transform active:scale-95 ${glass.chip}`}
+              >
+                <Shuffle className="w-3.5 h-3.5" />
+                <span>Shuffle</span>
+              </button>
+              {activeSubTab === 'songs' && (
+                <button
+                  onClick={() => setFavoritesOnly((prev) => !prev)}
+                  aria-label="Filter favorites"
+                  className={`px-3 min-h-[40px] rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-all active:scale-95 ${
+                    favoritesOnly
+                      ? 'bg-rose-500 text-white border border-rose-500/30 shadow-sm'
+                      : glass.chip
+                  }`}
+                >
+                  <Heart className={`w-3.5 h-3.5 ${favoritesOnly ? 'fill-current' : 'text-rose-500'}`} />
+                  <span className="hidden sm:inline">Liked</span>
+                </button>
+              )}
+            </>
+          )}
+        </div>
+      </div>
+
+      {/* Unified Segmented Glass Tab Rail with GPU Pill Glide */}
+      <div
+        className={`p-1 rounded-2xl overflow-x-auto no-scrollbar ${
+          glass.isGlass
+            ? isLight
+              ? 'bg-white/55 border border-white/80 backdrop-blur-xl shadow-sm'
+              : 'bg-white/[0.06] border border-white/[0.12] backdrop-blur-xl shadow-sm'
+            : isLight
+              ? 'bg-neutral-100 border border-black/[0.06]'
+              : 'bg-white/[0.06] border border-white/[0.08]'
+        }`}
+      >
+        <div ref={subTabBarRef} className="relative flex items-center min-w-max">
+          {subPillRect.width > 0 && (
+            <span
+              aria-hidden="true"
+              className={`pointer-events-none absolute top-0 left-0 h-[36px] rounded-xl transition-[transform,width] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                glass.isGlass
+                  ? isLight
+                    ? 'bg-white shadow-[0_4px_14px_rgba(15,23,42,0.10)]'
+                    : 'bg-white/[0.16] shadow-[0_4px_14px_rgba(0,0,0,0.35)]'
+                  : 'shadow-sm'
+              }`}
+              style={{
+                width: `${subPillRect.width}px`,
+                transform: `translate3d(${subPillRect.left}px, 0, 0)`,
+                backgroundColor: glass.isGlass ? undefined : settings.accentColor,
+              }}
+            />
+          )}
+          {subTabs.map(({ id, label }) => {
+            const isActive = activeSubTab === id;
+            return (
+              <button
+                key={id}
+                ref={(el) => {
+                  subTabRefs.current[id] = el;
+                }}
+                onClick={() => {
+                  setActiveSubTab(id);
+                  setSelectedPlaylist(null);
+                  if (id !== 'songs') setFavoritesOnly(false);
+                }}
+                className={`relative z-10 px-4 h-[36px] rounded-xl text-xs font-bold whitespace-nowrap transition-colors ${
+                  isActive
+                    ? glass.isGlass
+                      ? glass.heading
+                      : 'text-black'
+                    : glass.muted
+                }`}
+              >
+                {label}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Vibe Filter Strip (Featured tab) */}
+      {activeSubTab === 'songs' && settings.libraryShowCharacterGrid !== false && (
+        <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5 -mx-4 sm:-mx-6 px-4 sm:px-6">
+          <button
+            onClick={() => setSelectedVibe(null)}
+            className={`px-3.5 min-h-[38px] rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 transition-all active:scale-95 ${
+              !selectedVibe ? glass.chipActive : glass.chip
+            }`}
+            style={!selectedVibe && !glass.isGlass ? { backgroundColor: settings.accentColor } : undefined}
+          >
+            All vibes
+          </button>
+          {VIBE_FILTERS.map((vibe) => {
+            const Icon = vibe.icon;
+            const isSelected = selectedVibe === vibe.id;
+            const count = vibeCounts[vibe.id] || 0;
+            return (
+              <button
+                key={vibe.id}
+                onClick={() => setSelectedVibe(isSelected ? null : vibe.id)}
+                className={`px-3.5 min-h-[38px] rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 flex items-center gap-1.5 transition-all active:scale-95 ${
+                  isSelected ? glass.chipActive : glass.chip
+                }`}
+                style={isSelected && !glass.isGlass ? { backgroundColor: settings.accentColor } : undefined}
+              >
+                <Icon className="w-3.5 h-3.5 opacity-80" />
+                <span>{vibe.label}</span>
+                <span className={`text-[10px] font-mono tabular-nums ${isSelected ? 'opacity-85' : glass.subtle}`}>
+                  {count}
+                </span>
+              </button>
             );
           })}
         </div>
       )}
 
-      {/* 2. DOWNLOADED SUBTAB (Offline Tracks) */}
-      {activeSubTab === 'downloaded' && (
-        <div className="space-y-4">
-          {/* Spotify-grade Storage & Offline Status Card */}
-          <div className="p-4 rounded-3xl bg-white/[0.04] border border-white/10 shadow-lg space-y-3">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-3">
-                <div 
-                  className="w-10 h-10 rounded-2xl flex items-center justify-center shadow-md shrink-0"
-                  style={{ backgroundColor: `${settings.accentColor}20`, color: settings.accentColor }}
-                >
-                  <HardDrive className="w-5 h-5" />
-                </div>
-                <div>
-                  <h3 className="text-sm font-bold text-white flex items-center gap-2">
-                    <span>Offline Storage Manager</span>
-                    <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
-                      Offline Mode Ready
-                    </span>
-                  </h3>
-                  <p className="text-xs text-white/50">
-                    {downloadedTracks.length} tracks cached • {storageStats ? (storageStats.totalBytes / (1024 * 1024)).toFixed(1) : (downloadedTracks.length * 4.2).toFixed(1)} MB used
-                  </p>
-                </div>
-              </div>
+      {/* Quiet Count / Sort Bar (only on list tabs that need it) */}
+      {(activeSubTab !== 'songs' || favoritesOnly) && (
+        <div className={`flex items-center justify-between gap-3 text-xs border-b pb-2.5 ${hairline} ${glass.muted}`}>
+          <span className="tabular-nums font-medium">
+            {activeSubTab === 'songs' && favoritesOnly && `${likedTracks.length.toLocaleString()} liked songs`}
+            {activeSubTab === 'downloaded' && `${downloadedTracks.length.toLocaleString()} saved offline`}
+            {activeSubTab === 'albums' && `${albums.length.toLocaleString()} albums`}
+            {activeSubTab === 'artists' && `${artists.length.toLocaleString()} singers · tap for profile`}
+            {activeSubTab === 'genres' && `${genres.length.toLocaleString()} genres`}
+            {activeSubTab === 'folders' && `${folders.length.toLocaleString()} folders`}
+            {activeSubTab === 'playlists' && `${playlists.length.toLocaleString()} playlists`}
+          </span>
 
-              {downloadedTracks.length > 0 && (
-                <div className="flex items-center gap-2">
-                  <button
-                    onClick={handleClearOfflineStorage}
-                    disabled={clearingStorage}
-                    className="p-2 rounded-xl bg-white/5 hover:bg-rose-500/20 hover:text-rose-300 text-white/60 transition-colors text-xs font-semibold flex items-center gap-1"
-                    title="Clear offline storage"
-                  >
-                    <Trash2 className="w-4 h-4 text-rose-400" />
-                    <span className="hidden sm:inline">Clear</span>
-                  </button>
-                  <button
-                    onClick={() => playTrack(downloadedTracks[0], downloadedTracks)}
-                    className="px-3.5 py-2 rounded-xl text-black font-extrabold text-xs active:scale-95 shadow flex items-center gap-1.5 transition-transform"
-                    style={{ backgroundColor: settings.accentColor }}
-                  >
-                    <Play className="w-3.5 h-3.5 fill-current" />
-                    <span>Play Offline</span>
-                  </button>
-                </div>
-              )}
-            </div>
-
-            {/* Storage Meter Visualizer Bar */}
-            <div className="space-y-1.5 pt-1">
-              <div className="flex items-center justify-between text-[11px] font-mono text-white/50">
-                <span>Cached Audio Storage</span>
-                <span className="text-white/70">
-                  {storageStats ? (storageStats.totalBytes / (1024 * 1024)).toFixed(1) : (downloadedTracks.length * 4.2).toFixed(1)} MB / Local Cache
-                </span>
-              </div>
-              <div className="w-full h-2 rounded-full bg-white/10 overflow-hidden flex">
-                <div 
-                  className="h-full rounded-full transition-all duration-500"
-                  style={{ 
-                    width: `${Math.min(100, Math.max(8, downloadedTracks.length * 10))}%`,
-                    backgroundColor: settings.accentColor 
-                  }}
-                />
-              </div>
-            </div>
-          </div>
-
-          {downloadedTracks.length === 0 ? (
-            <div className="text-center py-16 px-4 rounded-3xl bg-white/5 border border-white/10 space-y-3">
-              <Download className="w-12 h-12 mx-auto text-white/30" />
-              <h3 className="text-sm font-bold text-white">No Downloaded Songs Yet</h3>
-              <p className="text-xs text-white/50 max-w-xs mx-auto">
-                Download songs to listen offline anytime without internet or mobile data.
-              </p>
-              <button
-                onClick={() => setActiveSubTab('songs')}
-                className="px-4 py-2 rounded-full text-black font-bold text-xs shadow transition-transform active:scale-95"
-                style={{ backgroundColor: settings.accentColor }}
+          {(activeSubTab === 'downloaded' || (activeSubTab === 'songs' && favoritesOnly)) && (
+            <div className="flex items-center gap-1.5 shrink-0">
+              <select
+                value={sortOption}
+                onChange={(e) => setSortOption(e.target.value as SortOption)}
+                aria-label="Sort songs"
+                className={`rounded-xl px-2.5 py-1.5 text-xs font-medium focus:outline-none ${glass.input}`}
               >
-                Browse Songs to Download
+                <option value="title">Title</option>
+                <option value="artist">Artist</option>
+                <option value="dateAdded">Newest</option>
+                <option value="duration">Length</option>
+              </select>
+              <button
+                onClick={() => setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'))}
+                aria-label="Toggle sort direction"
+                className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold uppercase flex items-center gap-1 ${glass.chip}`}
+              >
+                <ArrowUpDown className="w-3 h-3" />
+                <span>{sortDir}</span>
               </button>
-            </div>
-          ) : (
-            <div className="space-y-1">
-              {downloadedTracks.map((track, idx) => {
-                const isCurrent = currentTrack?.id === track.id;
-                return (
-                  <div
-                    key={track.id}
-                    className={`flex items-center justify-between p-2.5 rounded-2xl transition-colors group ${
-                      isCurrent ? 'bg-white/10 border border-white/15' : 'hover:bg-white/5'
-                    }`}
-                  >
-                    <div
-                      onClick={() => playTrack(track, downloadedTracks)}
-                      className="flex items-center gap-3 min-w-0 flex-1 cursor-pointer pr-2"
-                    >
-                      <div 
-                        className="w-11 h-11 rounded-xl flex-shrink-0 shadow-md overflow-hidden relative flex items-center justify-center text-xs font-bold text-white"
-                        style={{ background: track.coverArt }}
-                      >
-                        {isCoverArtImage(track.coverArt) ? (
-                          <img 
-                            src={getResolvedCoverArt(track.coverArt)} 
-                            alt={track.title} 
-                            className="w-full h-full object-cover" 
-                            referrerPolicy="no-referrer"
-                            onError={(e) => {
-                              const img = e.currentTarget as HTMLImageElement;
-                              img.onerror = null;
-                              img.src = DEFAULT_FALLBACK_ART;
-                            }}
-                          />
-                        ) : null}
-                        {isCurrent && isPlaying && (
-                          <div className="absolute inset-0 bg-black/40 backdrop-blur-[1px] flex items-center justify-center">
-                            <div className="w-2.5 h-2.5 rounded-full animate-ping" style={{ backgroundColor: settings.accentColor }} />
-                          </div>
-                        )}
-                      </div>
-
-                      <div className="min-w-0 flex-1">
-                        <h4 
-                          className={`text-xs font-bold truncate ${isCurrent ? 'text-white' : 'text-white/90'}`}
-                          style={{ color: isCurrent ? settings.accentColor : undefined }}
-                        >
-                          {track.title}
-                        </h4>
-                        <div className="text-[11px] text-white/50 flex items-center gap-1.5 mt-0.5 min-w-0">
-                          <span className="truncate max-w-[150px] sm:max-w-[220px]">{track.artist}</span>
-                          <span className="shrink-0">•</span>
-                          <span className="shrink-0 text-[9px] font-bold px-1.5 py-0.2 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
-                            Offline Ready
-                          </span>
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="flex items-center gap-1.5">
-                      <span className="text-[11px] font-mono text-white/40">{formatTime(track.duration)}</span>
-                      <button
-                        onClick={() => toggleFavorite(track.id)}
-                        className={`p-2 rounded-full hover:bg-white/10 transition-colors ${
-                          track.isFavorite ? 'text-rose-500' : 'text-white/40 hover:text-white'
-                        }`}
-                        title="Toggle Favorite"
-                      >
-                        <Heart className={`w-4 h-4 ${track.isFavorite ? 'fill-current' : ''}`} />
-                      </button>
-                    </div>
-                  </div>
-                );
-              })}
             </div>
           )}
         </div>
       )}
 
-      {/* 2. ALBUMS SUBTAB */}
-      {activeSubTab === 'albums' && (
-        <div className="grid grid-cols-2 gap-3">
-          {albums.map((album) => (
-            <div
-              key={album.name}
-              onClick={() => {
-                playTrack(album.tracks[0], album.tracks);
-              }}
-              className="p-3 rounded-2xl bg-neutral-900/70 border border-white/10 hover:border-white/20 cursor-pointer transition-all hover:-translate-y-1 group"
-            >
-              <div 
-                className="w-full aspect-square rounded-xl mb-2.5 shadow-md relative overflow-hidden flex items-center justify-center text-white font-bold"
-                style={{ background: album.coverArt }}
-              >
-                <div className="absolute inset-0 bg-black/30 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
-                  <div 
-                    className="w-10 h-10 rounded-full flex items-center justify-center text-black shadow-lg"
-                    style={{ backgroundColor: settings.accentColor }}
+      {/* 1. FEATURED / CURATED SONGS TAB (Top Played + Singer-Wise Picks, NOT all 10,000 songs) */}
+      {activeSubTab === 'songs' && (
+        tracks.length === 0 ? (
+          <SkeletonSongRows count={6} isLight={isLight} />
+        ) : favoritesOnly ? (
+          likedTracks.length === 0 ? (
+            <div className={`text-center py-14 px-6 rounded-3xl space-y-3 ${glass.card}`}>
+              <Heart className={`w-8 h-8 mx-auto ${glass.subtle}`} />
+              <div className="space-y-1">
+                <p className={`text-sm font-bold ${glass.heading}`}>No liked songs yet</p>
+                <p className={`text-xs ${glass.muted}`}>Tap the heart on any song to keep it here.</p>
+              </div>
+              <button onClick={() => setFavoritesOnly(false)} className={`px-4 py-2 rounded-xl text-xs font-bold ${glass.chip}`}>
+                Back to Featured
+              </button>
+            </div>
+          ) : (
+            <div className={`rounded-3xl overflow-visible ${glass.card}`}>
+              <div className={`divide-y ${rowDivider}`}>
+                {likedTracks.slice(0, visibleCount).map((track, idx) =>
+                  renderTrackRow(track, idx, likedTracks, true, { showPlays: true })
+                )}
+              </div>
+            </div>
+          )
+        ) : (
+          <div className="space-y-6">
+            {/* Top Played Highlights */}
+            {topPlayedTracks.length > 0 && (
+              <section className="space-y-3">
+                <div className="flex items-baseline justify-between">
+                  <h3 className={`text-base font-extrabold tracking-tight flex items-center gap-2 ${glass.heading}`}>
+                    <TrendingUp className={`w-4 h-4 ${activeAccentText}`} />
+                    <span>{activeVibeObj ? `Top in ${activeVibeObj.label}` : 'Most played highlights'}</span>
+                  </h3>
+                  <span className={`text-xs tabular-nums ${glass.subtle}`}>Top {topPlayedTracks.length}</span>
+                </div>
+
+                <div className={`rounded-3xl overflow-visible ${glass.card}`}>
+                  <div className={`divide-y ${rowDivider}`}>
+                    {topPlayedTracks.map((track, idx) =>
+                      renderTrackRow(track, idx, topPlayedTracks, true, {
+                        showPlays: true,
+                        compactRank: true,
+                      })
+                    )}
+                  </div>
+                </div>
+              </section>
+            )}
+
+            {/* Curated Singer-Wise Shelves (only top 3 songs per singer!) */}
+            {curatedSingerShelves.length > 0 && (
+              <section className="space-y-4">
+                <div className="flex items-baseline justify-between">
+                  <h3 className={`text-base font-extrabold tracking-tight ${glass.heading}`}>
+                    By singer
+                  </h3>
+                  <button
+                    onClick={() => setActiveSubTab('artists')}
+                    className={`text-xs font-semibold ${activeAccentText} hover:underline`}
                   >
-                    <Play className="w-5 h-5 fill-current ml-0.5" />
+                    All {artists.length} singers
+                  </button>
+                </div>
+
+                <div className="space-y-4">
+                  {curatedSingerShelves.slice(0, visibleSingersCount).map((artist) => {
+                    const topThree = artist.tracks.slice(0, 3);
+                    return (
+                      <div key={artist.name} className={`rounded-3xl overflow-visible ${glass.card}`}>
+                        {/* Singer Header -> opens full Artist Profile */}
+                        <div className={`px-4 py-3.5 border-b flex items-center justify-between gap-3 ${hairline}`}>
+                          <button
+                            onClick={() => openArtistProfile(artist.name)}
+                            className="flex items-center gap-3 min-w-0 flex-1 text-left group"
+                          >
+                            <div
+                              className="w-11 h-11 rounded-full overflow-hidden shrink-0 shadow-sm flex items-center justify-center"
+                              style={{ background: isCoverArtImage(artist.coverArt) ? undefined : artist.coverArt }}
+                            >
+                              {isCoverArtImage(artist.coverArt) ? (
+                                <img
+                                  src={getResolvedCoverArt(artist.coverArt)}
+                                  alt={artist.name}
+                                  loading="lazy"
+                                  decoding="async"
+                                  className="w-full h-full object-cover"
+                                  referrerPolicy="no-referrer"
+                                  onError={(e) => {
+                                    const img = e.currentTarget as HTMLImageElement;
+                                    img.onerror = null;
+                                    img.src = DEFAULT_FALLBACK_ART;
+                                  }}
+                                />
+                              ) : (
+                                <User className="w-5 h-5 text-white/85" />
+                              )}
+                            </div>
+                            <div className="min-w-0">
+                              <h4 className={`text-sm font-extrabold truncate group-hover:underline ${glass.heading}`}>
+                                {artist.name}
+                              </h4>
+                              <p className={`text-[11px] truncate tabular-nums ${glass.muted}`}>
+                                {artist.count} {artist.count === 1 ? 'song' : 'songs'}
+                                {artist.totalPlays > 0 ? ` · ${artist.totalPlays} plays` : ''}
+                              </p>
+                            </div>
+                          </button>
+
+                          <button
+                            onClick={() => openArtistProfile(artist.name)}
+                            className={`px-3 min-h-[34px] rounded-xl text-[11px] font-bold flex items-center gap-1 shrink-0 transition-transform active:scale-95 ${glass.chip}`}
+                          >
+                            <span>Profile</span>
+                            <ChevronRight className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+
+                        {/* Curated Top 3 Tracks by this Singer */}
+                        <div className={`divide-y ${rowDivider}`}>
+                          {topThree.map((track, idx) =>
+                            renderTrackRow(track, idx, artist.tracks, true, {
+                              showPlays: true,
+                              compactRank: true,
+                            })
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {curatedSingerShelves.length > visibleSingersCount && (
+                  <div className="flex justify-center pt-1">
+                    <button
+                      onClick={() => setVisibleSingersCount((prev) => prev + 8)}
+                      className={`px-5 py-2.5 rounded-xl text-xs font-bold transition-transform active:scale-95 ${glass.chip}`}
+                    >
+                      Show more singers ({curatedSingerShelves.length - visibleSingersCount} remaining)
+                    </button>
                   </div>
-                </div>
+                )}
+              </section>
+            )}
+
+            {/* Quiet Search Callout for Rest of 10,000+ Song Catalog */}
+            <div className={`p-4 sm:p-5 rounded-3xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${glass.card}`}>
+              <div className="min-w-0">
+                <h4 className={`text-sm font-bold ${glass.heading}`}>
+                  Looking for another song?
+                </h4>
+                <p className={`text-xs mt-0.5 tabular-nums ${glass.muted}`}>
+                  Only top picks appear here to keep Library clean. Search finds all {tracks.length.toLocaleString()} songs instantly.
+                </p>
               </div>
-              <h4 className="text-xs font-bold text-white truncate">{album.name}</h4>
-              <p className="text-[11px] text-white/50 truncate">{album.artist} • {album.count} tracks</p>
-            </div>
-          ))}
-        </div>
-      )}
-
-      {/* 3. ARTISTS SUBTAB */}
-      {activeSubTab === 'artists' && (
-        <div className="space-y-2">
-          {artists.map((artist) => (
-            <div
-              key={artist.name}
-              onClick={() => playTrack(artist.tracks[0], artist.tracks)}
-              className="flex items-center justify-between p-3 rounded-2xl bg-neutral-900/70 border border-white/10 hover:border-white/20 cursor-pointer transition-colors"
-            >
-              <div className="flex items-center gap-3">
-                <div 
-                  className="w-12 h-12 rounded-full flex items-center justify-center text-white font-bold shadow-md"
-                  style={{ background: artist.coverArt }}
-                >
-                  <User className="w-6 h-6 text-white/80" />
-                </div>
-                <div>
-                  <h4 className="text-xs font-bold text-white">{artist.name}</h4>
-                  <p className="text-[11px] text-white/50">{artist.count} songs available</p>
-                </div>
-              </div>
-              <ChevronRight className="w-4 h-4 text-white/40" />
-            </div>
-          ))}
-        </div>
-      )}
-
-      {/* 4. GENRES SUBTAB */}
-      {activeSubTab === 'genres' && (
-        <div className="grid grid-cols-2 gap-3">
-          {genres.map((genre) => (
-            <div
-              key={genre.name}
-              onClick={() => playTrack(genre.tracks[0], genre.tracks)}
-              className="p-4 rounded-2xl bg-gradient-to-br from-neutral-900 to-neutral-950 border border-white/10 hover:border-white/20 cursor-pointer transition-all"
-            >
-              <Tag className="w-5 h-5 mb-2" style={{ color: settings.accentColor }} />
-              <h4 className="text-sm font-bold text-white">{genre.name}</h4>
-              <p className="text-xs text-white/50 mt-0.5">{genre.count} songs</p>
-            </div>
-          ))}
-        </div>
-      )}
-
-      {/* 5. FOLDERS SUBTAB */}
-      {activeSubTab === 'folders' && (
-        <div className="space-y-2">
-          {folders.map((folder) => (
-            <div
-              key={folder.path}
-              onClick={() => playTrack(folder.tracks[0], folder.tracks)}
-              className="flex items-center justify-between p-3.5 rounded-2xl bg-neutral-900/70 border border-white/10 hover:border-white/20 cursor-pointer transition-colors"
-            >
-              <div className="flex items-center gap-3 min-w-0 flex-1 pr-2">
-                <div 
-                  className="w-10 h-10 rounded-xl flex items-center justify-center text-black flex-shrink-0"
-                  style={{ backgroundColor: settings.accentColor }}
-                >
-                  <Folder className="w-5 h-5 fill-current" />
-                </div>
-                <div className="min-w-0 flex-1">
-                  <h4 className="text-xs font-bold text-white truncate">{folder.path.split('/').pop() || 'Music'}</h4>
-                  <p className="text-[11px] text-white/50 truncate font-mono">{folder.path} ({folder.count} tracks)</p>
-                </div>
-              </div>
-              <Play className="w-4 h-4 text-white/40 hover:text-white" />
-            </div>
-          ))}
-        </div>
-      )}
-
-      {/* 6. PLAYLISTS SUBTAB */}
-      {activeSubTab === 'playlists' && (
-        <div className="space-y-3">
-          {/* Selected playlist tracks detail view */}
-          {selectedPlaylist ? (
-            <div className="p-4 rounded-3xl bg-neutral-900/90 border border-white/15 space-y-4">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-3">
-                  <div 
-                    className="w-14 h-14 rounded-2xl flex items-center justify-center text-white text-lg font-bold shadow-lg"
-                    style={{ background: selectedPlaylist.coverArt }}
-                  >
-                    <ListMusic className="w-7 h-7" />
-                  </div>
-                  <div>
-                    <h3 className="text-base font-bold text-white">{selectedPlaylist.name}</h3>
-                    <p className="text-xs text-white/50">{selectedPlaylist.description || `${selectedPlaylist.trackIds.length} songs`}</p>
-                  </div>
-                </div>
-
+              {onNavigateToSearch && (
                 <button
-                  onClick={() => setSelectedPlaylist(null)}
-                  className="p-1 rounded-full text-white/60 hover:text-white"
+                  onClick={onNavigateToSearch}
+                  className={`px-4 min-h-[40px] rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 shrink-0 transition-transform active:scale-95 ${
+                    glass.isGlass ? 'bg-blue-600 text-white' : 'text-black'
+                  }`}
+                  style={!glass.isGlass ? { backgroundColor: settings.accentColor } : undefined}
                 >
-                  <X className="w-5 h-5" />
+                  <SearchIcon className="w-3.5 h-3.5" />
+                  <span>Search All Songs</span>
                 </button>
+              )}
+            </div>
+          </div>
+        )
+      )}
+
+      {/* 2. ARTISTS SUBTAB (Tap any singer -> Opens Full Artist Profile!) */}
+      {activeSubTab === 'artists' && (
+        <div className={`rounded-3xl overflow-hidden ${glass.card}`}>
+          <div className={`divide-y ${rowDivider}`}>
+            {artists.slice(0, visibleCount).map((artist) => (
+              <button
+                key={artist.name}
+                onClick={() => openArtistProfile(artist.name)}
+                className={`w-full flex items-center justify-between px-4 py-3 min-h-[68px] text-left transition-colors group ${rowHover}`}
+              >
+                <div className="flex items-center gap-3.5 min-w-0">
+                  <div
+                    className="w-12 h-12 rounded-full overflow-hidden flex items-center justify-center shadow-sm shrink-0"
+                    style={{ background: isCoverArtImage(artist.coverArt) ? undefined : artist.coverArt }}
+                  >
+                    {isCoverArtImage(artist.coverArt) ? (
+                      <img
+                        src={getResolvedCoverArt(artist.coverArt)}
+                        alt={artist.name}
+                        loading="lazy"
+                        decoding="async"
+                        className="w-full h-full object-cover"
+                        referrerPolicy="no-referrer"
+                        onError={(e) => {
+                          const img = e.currentTarget as HTMLImageElement;
+                          img.onerror = null;
+                          img.src = DEFAULT_FALLBACK_ART;
+                        }}
+                      />
+                    ) : (
+                      <User className="w-5 h-5 text-white/85" />
+                    )}
+                  </div>
+                  <div className="min-w-0">
+                    <h4 className={`text-sm font-bold truncate ${glass.heading}`}>{artist.name}</h4>
+                    <p className={`text-xs tabular-nums ${glass.muted}`}>
+                      {artist.count} {artist.count === 1 ? 'song' : 'songs'}
+                      {artist.totalPlays > 0 ? ` · ${artist.totalPlays} plays` : ''}
+                    </p>
+                  </div>
+                </div>
+                <ChevronRight className={`w-4 h-4 shrink-0 opacity-45 group-hover:opacity-90 transition-opacity ${glass.muted}`} />
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* 3. ALBUMS SUBTAB */}
+      {activeSubTab === 'albums' && (
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-4">
+          {albums.slice(0, visibleCount).map((album) => (
+            <button
+              key={album.name}
+              onClick={() => playTrack(album.tracks[0], album.tracks)}
+              className={`p-3 rounded-2xl text-left transition-all hover:-translate-y-0.5 active:scale-[0.98] group ${glass.card} ${glass.cardHover}`}
+            >
+              <div
+                className="w-full aspect-square rounded-xl mb-2.5 shadow-sm relative overflow-hidden flex items-center justify-center"
+                style={{ background: isCoverArtImage(album.coverArt) ? undefined : album.coverArt }}
+              >
+                {isCoverArtImage(album.coverArt) ? (
+                  <img
+                    src={getResolvedCoverArt(album.coverArt)}
+                    alt={album.name}
+                    loading="lazy"
+                    decoding="async"
+                    className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
+                    referrerPolicy="no-referrer"
+                    onError={(e) => {
+                      const img = e.currentTarget as HTMLImageElement;
+                      img.onerror = null;
+                      img.src = DEFAULT_FALLBACK_ART;
+                    }}
+                  />
+                ) : (
+                  <Disc className="w-9 h-9 text-white/75" />
+                )}
+                <div className="absolute bottom-2 right-2 w-9 h-9 rounded-full bg-blue-600 text-white shadow-lg flex items-center justify-center opacity-0 group-hover:opacity-100 translate-y-1 group-hover:translate-y-0 transition-all">
+                  <Play className="w-4 h-4 fill-current ml-0.5" />
+                </div>
+              </div>
+              <h4 className={`text-[13px] font-bold truncate ${glass.heading}`}>{album.name}</h4>
+              <p className={`text-[11px] truncate mt-0.5 tabular-nums ${glass.muted}`}>
+                {album.artist} · {album.count} {album.count === 1 ? 'track' : 'tracks'}
+              </p>
+            </button>
+          ))}
+        </div>
+      )}
+
+      {/* 4. PLAYLISTS SUBTAB */}
+      {activeSubTab === 'playlists' && (
+        <div>
+          {selectedPlaylist ? (
+            <div className={`rounded-3xl overflow-hidden ${glass.card}`}>
+              <div className={`p-4 sm:p-5 border-b flex items-center justify-between gap-3 ${hairline}`}>
+                <div className="flex items-center gap-3.5 min-w-0">
+                  <button
+                    onClick={() => setSelectedPlaylist(null)}
+                    aria-label="Back to playlists"
+                    className={`min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl shrink-0 ${glass.chip}`}
+                  >
+                    <ArrowLeft className="w-4 h-4" />
+                  </button>
+                  <div className="min-w-0">
+                    <h3 className={`text-base font-extrabold truncate ${glass.heading}`}>
+                      {selectedPlaylist.name}
+                    </h3>
+                    <p className={`text-xs truncate mt-0.5 tabular-nums ${glass.muted}`}>
+                      {selectedPlaylist.trackIds.length} {selectedPlaylist.trackIds.length === 1 ? 'song' : 'songs'}
+                    </p>
+                  </div>
+                </div>
+                {selectedPlaylist.trackIds.length > 0 && (
+                  <button
+                    onClick={() => {
+                      const plTracks = selectedPlaylist.trackIds
+                        .map((id) => trackById.get(id))
+                        .filter(Boolean) as Track[];
+                      if (plTracks.length > 0) playTrack(plTracks[0], plTracks);
+                    }}
+                    className={`px-4 min-h-[38px] rounded-xl text-xs font-bold flex items-center gap-1.5 shrink-0 ${
+                      glass.isGlass ? 'bg-blue-600 text-white' : 'text-black'
+                    }`}
+                    style={!glass.isGlass ? { backgroundColor: settings.accentColor } : undefined}
+                  >
+                    <Play className="w-3.5 h-3.5 fill-current" />
+                    <span>Play</span>
+                  </button>
+                )}
               </div>
 
-              {/* Playlist Tracks list */}
-              <div className="space-y-1 pt-2 border-t border-white/10">
-                {selectedPlaylist.trackIds.length === 0 ? (
-                  <p className="text-xs text-white/40 py-6 text-center">No tracks in this playlist yet. Add songs using track menus.</p>
-                ) : (
-                  selectedPlaylist.trackIds.map((trId, idx) => {
-                    const tr = tracks.find(t => t.id === trId);
+              {selectedPlaylist.trackIds.length === 0 ? (
+                <p className={`text-xs py-12 px-6 text-center ${glass.subtle}`}>
+                  No songs in this playlist yet. Use any track menu to add songs.
+                </p>
+              ) : (
+                <div className={`divide-y ${rowDivider}`}>
+                  {selectedPlaylist.trackIds.map((trId, idx) => {
+                    const tr = trackById.get(trId);
                     if (!tr) return null;
                     return (
                       <div
                         key={trId}
-                        className="flex items-center justify-between p-2 rounded-xl hover:bg-white/5"
+                        className={`flex items-center justify-between gap-3 px-4 py-2.5 min-h-[60px] transition-colors ${rowHover}`}
                       >
                         <div
                           onClick={() => {
                             const plTracks = selectedPlaylist.trackIds
-                              .map(id => tracks.find(t => t.id === id))
+                              .map((id) => trackById.get(id))
                               .filter(Boolean) as Track[];
                             playTrack(tr, plTracks);
                           }}
-                          className="flex items-center gap-3 min-w-0 flex-1 cursor-pointer pr-2"
+                          className="flex items-center gap-3 min-w-0 flex-1 cursor-pointer"
                         >
-                          <span className="w-4 text-xs text-white/40 font-mono">{idx + 1}</span>
+                          <span className={`w-5 text-[11px] font-mono tabular-nums ${glass.subtle}`}>
+                            {idx + 1}
+                          </span>
                           <div className="min-w-0 flex-1">
-                            <h4 className="text-xs font-bold text-white truncate">{tr.title}</h4>
-                            <p className="text-[11px] text-white/50 truncate">{tr.artist}</p>
+                            <h4 className={`text-[13px] font-bold truncate ${glass.heading}`}>{tr.title}</h4>
+                            <p className={`text-[11px] truncate ${glass.muted}`}>{tr.artist}</p>
                           </div>
                         </div>
 
-                        <div className="flex items-center gap-2">
-                          <button
-                            onClick={() => removeTrackFromPlaylist(selectedPlaylist.id, trId)}
-                            className="p-1 text-white/40 hover:text-rose-400"
-                            title="Remove from playlist"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
+                        <button
+                          onClick={() => removeTrackFromPlaylist(selectedPlaylist.id, trId)}
+                          aria-label={`Remove ${tr.title}`}
+                          className={`min-w-[36px] min-h-[36px] flex items-center justify-center rounded-xl hover:text-rose-500 ${glass.subtle} ${rowHover}`}
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
                       </div>
                     );
-                  })
-                )}
-              </div>
+                  })}
+                </div>
+              )}
             </div>
           ) : (
-            // All playlists list
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-4">
               {playlists.map((pl) => (
                 <div
                   key={pl.id}
                   onClick={() => setSelectedPlaylist(pl)}
-                  className="p-3.5 rounded-2xl bg-neutral-900/70 border border-white/10 hover:border-white/20 cursor-pointer transition-all hover:-translate-y-0.5 group"
+                  className={`p-3 rounded-2xl cursor-pointer transition-all hover:-translate-y-0.5 active:scale-[0.98] group ${glass.card} ${glass.cardHover}`}
                 >
-                  <div 
-                    className="w-full aspect-square rounded-xl mb-2.5 shadow-md relative overflow-hidden flex items-center justify-center text-white"
+                  <div
+                    className="w-full aspect-square rounded-xl mb-2.5 shadow-sm relative overflow-hidden flex items-center justify-center text-white"
                     style={{ background: pl.coverArt }}
                   >
-                    <ListMusic className="w-8 h-8 text-white/90" />
-                    {pl.isBuiltIn && (
-                      <span className="absolute top-2 right-2 text-[9px] font-bold px-1.5 py-0.5 rounded bg-black/60 text-white">
-                        BUILT-IN
-                      </span>
-                    )}
+                    <ListMusic className="w-9 h-9 text-white/90" />
                   </div>
-                  <div className="flex items-center justify-between">
-                    <div className="min-w-0 flex-1 pr-1">
-                      <h4 className="text-xs font-bold text-white truncate">{pl.name}</h4>
-                      <p className="text-[11px] text-white/50 truncate">{pl.trackIds.length} tracks</p>
+                  <div className="flex items-center justify-between gap-1">
+                    <div className="min-w-0 flex-1">
+                      <h4 className={`text-[13px] font-bold truncate ${glass.heading}`}>{pl.name}</h4>
+                      <p className={`text-[11px] truncate tabular-nums mt-0.5 ${glass.muted}`}>
+                        {pl.trackIds.length} {pl.trackIds.length === 1 ? 'track' : 'tracks'}
+                        {pl.isBuiltIn ? ' · Built-in' : ''}
+                      </p>
                     </div>
                     {!pl.isBuiltIn && (
                       <button
@@ -986,8 +1684,8 @@ export const LibraryTab: React.FC<LibraryTabProps> = ({ initialSubTab }) => {
                           e.stopPropagation();
                           deletePlaylist(pl.id);
                         }}
-                        className="p-1 text-white/40 hover:text-rose-400 opacity-0 group-hover:opacity-100 transition-opacity"
-                        title="Delete playlist"
+                        aria-label={`Delete ${pl.name}`}
+                        className={`min-w-[32px] min-h-[32px] flex items-center justify-center rounded-lg hover:text-rose-500 opacity-60 group-hover:opacity-100 transition-opacity ${glass.subtle}`}
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
@@ -1000,19 +1698,171 @@ export const LibraryTab: React.FC<LibraryTabProps> = ({ initialSubTab }) => {
         </div>
       )}
 
+      {/* 5. GENRES SUBTAB */}
+      {activeSubTab === 'genres' && (
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
+          {genres.slice(0, visibleCount).map((genre) => (
+            <button
+              key={genre.name}
+              onClick={() => playTrack(genre.tracks[0], genre.tracks)}
+              className={`p-4 rounded-2xl text-left transition-all hover:-translate-y-0.5 active:scale-[0.98] flex flex-col justify-between min-h-[104px] group ${glass.card} ${glass.cardHover}`}
+            >
+              <div className="flex items-center justify-between w-full">
+                <Tag className={`w-4 h-4 ${activeAccentText}`} />
+                <Play className={`w-3.5 h-3.5 opacity-0 group-hover:opacity-75 transition-opacity ${glass.muted}`} />
+              </div>
+              <div className="pt-3 min-w-0">
+                <h4 className={`text-sm font-bold truncate ${glass.heading}`}>{genre.name}</h4>
+                <p className={`text-xs mt-0.5 tabular-nums ${glass.muted}`}>
+                  {genre.count} {genre.count === 1 ? 'song' : 'songs'}
+                </p>
+              </div>
+            </button>
+          ))}
+        </div>
+      )}
+
+      {/* 6. FOLDERS SUBTAB */}
+      {activeSubTab === 'folders' && (
+        <div className={`rounded-3xl overflow-hidden ${glass.card}`}>
+          <div className={`divide-y ${rowDivider}`}>
+            {folders.slice(0, visibleCount).map((folder) => (
+              <div
+                key={folder.path}
+                onClick={() => playTrack(folder.tracks[0], folder.tracks)}
+                className={`flex items-center justify-between gap-3 px-4 py-3.5 min-h-[68px] cursor-pointer transition-colors group ${rowHover}`}
+              >
+                <div className="flex items-center gap-3.5 min-w-0 flex-1">
+                  <div
+                    className={`w-11 h-11 rounded-xl flex items-center justify-center shrink-0 ${
+                      glass.isGlass
+                        ? isLight ? 'bg-blue-600/12 text-blue-700' : 'bg-blue-500/18 text-blue-300'
+                        : 'text-black'
+                    }`}
+                    style={!glass.isGlass ? { backgroundColor: settings.accentColor } : undefined}
+                  >
+                    <Folder className="w-5 h-5" />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <h4 className={`text-[13px] font-bold truncate ${glass.heading}`}>
+                      {folder.path.split('/').pop() || 'Music'}
+                    </h4>
+                    <p className={`text-[11px] truncate mt-0.5 tabular-nums ${glass.muted}`}>
+                      {folder.path} · {folder.count} {folder.count === 1 ? 'track' : 'tracks'}
+                    </p>
+                  </div>
+                </div>
+                <Play className={`w-4 h-4 shrink-0 opacity-45 group-hover:opacity-90 transition-opacity ${glass.muted}`} />
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* 7. OFFLINE / DOWNLOADED SUBTAB */}
+      {activeSubTab === 'downloaded' && (
+        <div className="space-y-4">
+          <div className={`p-4 sm:p-5 rounded-3xl space-y-3.5 ${glass.card}`}>
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <div
+                  className={`w-11 h-11 rounded-2xl flex items-center justify-center shrink-0 ${
+                    glass.isGlass
+                      ? isLight ? 'bg-blue-600/12 text-blue-700' : 'bg-blue-500/20 text-blue-300'
+                      : ''
+                  }`}
+                  style={!glass.isGlass ? { backgroundColor: `${settings.accentColor}20`, color: settings.accentColor } : undefined}
+                >
+                  <HardDrive className="w-5 h-5" />
+                </div>
+                <div className="min-w-0">
+                  <h3 className={`text-sm font-bold ${glass.heading}`}>Offline storage</h3>
+                  <p className={`text-xs tabular-nums ${glass.muted}`}>
+                    {downloadedTracks.length} cached · {storageStats ? (storageStats.totalBytes / (1024 * 1024)).toFixed(1) : (downloadedTracks.length * 4.2).toFixed(1)} MB on device
+                  </p>
+                </div>
+              </div>
+
+              {downloadedTracks.length > 0 && (
+                <HoldToConfirmButton
+                  onConfirm={handleClearOfflineStorage}
+                  disabled={clearingStorage}
+                  holdMs={1000}
+                  confirmLabel="Keep holding..."
+                  className={`px-3 min-h-[38px] rounded-xl hover:bg-rose-500/15 hover:text-rose-500 transition-colors text-xs font-semibold flex items-center gap-1.5 shrink-0 ${glass.chip}`}
+                  fillClassName="bg-rose-500/30"
+                  title="Hold to clear all offline songs"
+                >
+                  <Trash2 className="w-3.5 h-3.5 text-rose-500" />
+                  <span>Hold Clear</span>
+                </HoldToConfirmButton>
+              )}
+            </div>
+
+            <div className={`w-full h-1.5 rounded-full overflow-hidden ${isLight ? 'bg-slate-900/10' : 'bg-white/10'}`}>
+              <div
+                className={`h-full rounded-full transition-all duration-500 ${glass.isGlass ? 'bg-blue-600' : ''}`}
+                style={{
+                  width: `${downloadedTracks.length === 0 ? 0 : Math.min(100, Math.max(6, downloadedTracks.length * 5))}%`,
+                  backgroundColor: glass.isGlass ? undefined : settings.accentColor,
+                }}
+              />
+            </div>
+          </div>
+
+          {downloadedTracks.length === 0 ? (
+            <div className={`text-center py-14 px-6 rounded-3xl space-y-3 ${glass.card}`}>
+              <Download className={`w-9 h-9 mx-auto ${glass.subtle}`} />
+              <div className="space-y-1">
+                <h3 className={`text-sm font-bold ${glass.heading}`}>No offline songs yet</h3>
+                <p className={`text-xs max-w-xs mx-auto ${glass.muted}`}>
+                  Tap the menu button on any song and choose Save Offline to listen without data.
+                </p>
+              </div>
+              <button
+                onClick={() => setActiveSubTab('songs')}
+                className={`px-5 py-2.5 rounded-xl font-bold text-xs transition-transform active:scale-95 ${
+                  glass.isGlass ? 'bg-blue-600 text-white' : 'text-black'
+                }`}
+                style={!glass.isGlass ? { backgroundColor: settings.accentColor } : undefined}
+              >
+                Browse Featured
+              </button>
+            </div>
+          ) : (
+            <div className={`rounded-3xl overflow-visible ${glass.card}`}>
+              <div className={`divide-y ${rowDivider}`}>
+                {downloadedTracks.slice(0, visibleCount).map((track, idx) =>
+                  renderTrackRow(track, idx, downloadedTracks, false)
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Automatic infinite scroll sentinel & fallback button for large lists */}
+      {hasMoreItems && (
+        <div ref={loadMoreRef} className="pt-1 flex justify-center">
+          <button
+            onClick={() => setVisibleCount((prev) => Math.min(activeTotalCount, prev + PAGE_SIZE))}
+            className={`px-5 py-2.5 rounded-xl text-xs font-bold transition-transform active:scale-95 ${glass.chip}`}
+          >
+            Load more ({activeTotalCount - visibleCount} remaining)
+          </button>
+        </div>
+      )}
+
       {/* Modal: Create Playlist */}
       {showCreateModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4 animate-in fade-in">
-          <form 
-            onSubmit={handleCreatePlaylist}
-            className="w-full max-w-sm rounded-3xl bg-neutral-900 border border-white/15 p-6 shadow-2xl space-y-4"
-          >
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 animate-in fade-in">
+          <form onSubmit={handleCreatePlaylist} className={`w-full max-w-sm rounded-3xl p-6 space-y-4 ${glass.modal}`}>
             <div className="flex items-center justify-between">
-              <h3 className="text-base font-bold text-white">New Playlist</h3>
-              <button 
-                type="button" 
+              <h3 className={`text-base font-bold ${glass.heading}`}>New Playlist</h3>
+              <button
+                type="button"
                 onClick={() => setShowCreateModal(false)}
-                className="text-white/50 hover:text-white"
+                className={`p-1 rounded-lg ${glass.muted} ${rowHover}`}
               >
                 <X className="w-5 h-5" />
               </button>
@@ -1021,23 +1871,25 @@ export const LibraryTab: React.FC<LibraryTabProps> = ({ initialSubTab }) => {
               type="text"
               autoFocus
               maxLength={50}
-              placeholder="Playlist Name"
+              placeholder="Playlist name"
               value={newPlaylistName}
               onChange={(e) => setNewPlaylistName(e.target.value.slice(0, 50))}
-              className="w-full px-4 py-3 rounded-2xl bg-white/5 border border-white/10 text-white text-sm focus:outline-none focus:border-white/30"
+              className={`w-full px-4 py-3 rounded-2xl text-sm focus:outline-none ${glass.input}`}
             />
-            <div className="flex items-center gap-2 pt-2">
+            <div className="flex items-center gap-2 pt-1">
               <button
                 type="button"
                 onClick={() => setShowCreateModal(false)}
-                className="flex-1 py-2.5 rounded-xl bg-white/10 text-xs font-semibold text-white"
+                className={`flex-1 py-2.5 rounded-xl text-xs font-semibold ${glass.chip}`}
               >
                 Cancel
               </button>
               <button
                 type="submit"
-                className="flex-1 py-2.5 rounded-xl text-xs font-bold text-black shadow-lg"
-                style={{ backgroundColor: settings.accentColor }}
+                className={`flex-1 py-2.5 rounded-xl text-xs font-bold shadow-md ${
+                  glass.isGlass ? 'bg-blue-600 text-white' : 'text-black'
+                }`}
+                style={!glass.isGlass ? { backgroundColor: settings.accentColor } : undefined}
               >
                 Create
               </button>
@@ -1048,47 +1900,40 @@ export const LibraryTab: React.FC<LibraryTabProps> = ({ initialSubTab }) => {
 
       {/* Modal: Add Track to Playlist */}
       {addToPlaylistTrack && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4 animate-in fade-in">
-          <div className="w-full max-w-sm rounded-3xl bg-neutral-900 border border-white/15 p-6 shadow-2xl space-y-4">
-            <div className="flex items-center justify-between">
-              <div>
-                <h3 className="text-base font-bold text-white">Add to Playlist</h3>
-                <p className="text-xs text-white/50 truncate max-w-[220px]">
-                  {addToPlaylistTrack.title}
-                </p>
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 animate-in fade-in">
+          <div className={`w-full max-w-sm rounded-3xl p-6 space-y-4 ${glass.modal}`}>
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <h3 className={`text-base font-bold ${glass.heading}`}>Add to Playlist</h3>
+                <p className={`text-xs truncate ${glass.muted}`}>{addToPlaylistTrack.title}</p>
               </div>
-              <button 
-                onClick={() => setAddToPlaylistTrack(null)}
-                className="text-white/50 hover:text-white"
-              >
+              <button onClick={() => setAddToPlaylistTrack(null)} className={`p-1 rounded-lg ${glass.muted} ${rowHover}`}>
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <div className="space-y-1.5 max-h-60 overflow-y-auto no-scrollbar">
+            <div className={`rounded-2xl overflow-hidden max-h-60 overflow-y-auto no-scrollbar divide-y ${rowDivider} border ${hairline}`}>
               {playlists.map((pl) => {
                 const has = pl.trackIds.includes(addToPlaylistTrack.id);
                 return (
                   <button
                     key={pl.id}
                     onClick={() => {
-                      if (!has) {
-                        addTrackToPlaylist(pl.id, addToPlaylistTrack.id);
-                      }
+                      if (!has) addTrackToPlaylist(pl.id, addToPlaylistTrack.id);
                       setAddToPlaylistTrack(null);
                     }}
-                    className="w-full flex items-center justify-between p-3 rounded-2xl bg-white/5 hover:bg-white/10 text-left transition-colors"
+                    className={`w-full flex items-center justify-between px-4 py-3 text-left transition-colors ${rowHover}`}
                   >
-                    <div>
-                      <h4 className="text-xs font-bold text-white">{pl.name}</h4>
-                      <p className="text-[10px] text-white/50">{pl.trackIds.length} tracks</p>
+                    <div className="min-w-0">
+                      <h4 className={`text-xs font-bold truncate ${glass.heading}`}>{pl.name}</h4>
+                      <p className={`text-[11px] tabular-nums ${glass.muted}`}>{pl.trackIds.length} tracks</p>
                     </div>
                     {has ? (
-                      <span className="text-[10px] text-emerald-400 font-bold flex items-center gap-1">
-                        <Check className="w-3 h-3" /> Added
+                      <span className="text-[11px] text-emerald-500 font-bold flex items-center gap-1">
+                        <Check className="w-3.5 h-3.5" /> Added
                       </span>
                     ) : (
-                      <span className="text-xs font-bold text-white/50">+ Add</span>
+                      <span className={`text-xs font-semibold ${glass.muted}`}>Add</span>
                     )}
                   </button>
                 );
@@ -1098,97 +1943,94 @@ export const LibraryTab: React.FC<LibraryTabProps> = ({ initialSubTab }) => {
         </div>
       )}
 
-      {/* Quick Edit Track Modal */}
+      {/* Modal: Edit Song Details */}
       {editingTrack && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-in fade-in duration-200">
-          <div className="w-full max-w-md rounded-3xl bg-neutral-900 border border-white/15 p-6 shadow-2xl space-y-4">
-            <div className="flex items-center justify-between pb-2 border-b border-white/10">
-              <div className="flex items-center gap-2">
-                <Edit3 className="w-4 h-4 text-emerald-400" />
-                <h3 className="text-base font-bold text-white">Edit Song Details</h3>
-              </div>
-              <button 
-                onClick={() => setEditingTrack(null)}
-                className="text-white/50 hover:text-white"
-              >
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/65 backdrop-blur-md animate-in fade-in duration-200">
+          <div className={`w-full max-w-md rounded-3xl p-6 space-y-4 ${glass.modal}`}>
+            <div className={`flex items-center justify-between pb-3 border-b ${hairline}`}>
+              <h3 className={`text-base font-bold ${glass.heading}`}>Edit Song Details</h3>
+              <button onClick={() => setEditingTrack(null)} className={`p-1 rounded-lg ${glass.muted} ${rowHover}`}>
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <form 
+            <form
               onSubmit={async (e) => {
                 e.preventDefault();
                 await updateTrack(editingTrack.id, {
                   title: editTitle.trim(),
                   artist: editArtist.trim(),
                   album: editAlbum.trim(),
-                  coverArt: editCoverArt.trim()
+                  coverArt: editCoverArt.trim(),
                 });
                 setEditingTrack(null);
               }}
               className="space-y-3.5"
             >
               <div>
-                <label className="block text-[11px] font-bold text-white/70 mb-1">Song Title</label>
-                <input 
-                  type="text" 
+                <label className={`block text-[11px] font-semibold mb-1.5 ${glass.muted}`}>Song Title</label>
+                <input
+                  type="text"
                   value={editTitle}
                   onChange={(e) => setEditTitle(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl text-sm bg-black/50 border border-white/15 text-white focus:outline-none focus:border-emerald-500"
+                  className={`w-full px-3.5 py-2.5 rounded-xl text-sm focus:outline-none ${glass.input}`}
                   required
                 />
               </div>
 
               <div className="grid grid-cols-2 gap-2.5">
                 <div>
-                  <label className="block text-[11px] font-bold text-white/70 mb-1">Artist / Singer</label>
-                  <input 
-                    type="text" 
+                  <label className={`block text-[11px] font-semibold mb-1.5 ${glass.muted}`}>Artist</label>
+                  <input
+                    type="text"
                     value={editArtist}
                     onChange={(e) => setEditArtist(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl text-sm bg-black/50 border border-white/15 text-white focus:outline-none focus:border-emerald-500"
+                    className={`w-full px-3.5 py-2.5 rounded-xl text-sm focus:outline-none ${glass.input}`}
                     required
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] font-bold text-white/70 mb-1">Album</label>
-                  <input 
-                    type="text" 
+                  <label className={`block text-[11px] font-semibold mb-1.5 ${glass.muted}`}>Album</label>
+                  <input
+                    type="text"
                     value={editAlbum}
                     onChange={(e) => setEditAlbum(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl text-sm bg-black/50 border border-white/15 text-white focus:outline-none focus:border-emerald-500"
+                    className={`w-full px-3.5 py-2.5 rounded-xl text-sm focus:outline-none ${glass.input}`}
                   />
                 </div>
               </div>
 
               <div>
-                <label className="block text-[11px] font-bold text-white/70 mb-1">Cover Art URL</label>
+                <label className={`block text-[11px] font-semibold mb-1.5 ${glass.muted}`}>Cover Art URL</label>
                 <div className="flex items-center gap-2.5">
-                  <img 
-                    src={editCoverArt} 
-                    alt="Cover preview" 
-                    className="w-10 h-10 rounded-xl object-cover border border-white/15 shrink-0"
+                  <img
+                    src={isCoverArtImage(editCoverArt) ? getResolvedCoverArt(editCoverArt) : DEFAULT_FALLBACK_ART}
+                    alt="Cover preview"
+                    className={`w-11 h-11 rounded-xl object-cover border shrink-0 ${hairline}`}
                   />
-                  <input 
-                    type="text" 
+                  <input
+                    type="text"
                     value={editCoverArt}
                     onChange={(e) => setEditCoverArt(e.target.value)}
-                    className="flex-1 px-3 py-2 rounded-xl text-xs bg-black/50 border border-white/15 text-white focus:outline-none focus:border-emerald-500"
+                    className={`flex-1 px-3.5 py-2.5 rounded-xl text-xs focus:outline-none ${glass.input}`}
                   />
                 </div>
               </div>
 
-              <div className="flex items-center justify-end gap-2.5 pt-2">
+              <div className="flex items-center justify-end gap-2 pt-2">
                 <button
                   type="button"
                   onClick={() => setEditingTrack(null)}
-                  className="px-4 py-2 rounded-xl text-xs font-bold text-white/60 hover:text-white"
+                  className={`px-4 py-2.5 rounded-xl text-xs font-semibold ${glass.chip}`}
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="flex items-center gap-1.5 px-5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-bold shadow-lg transition-all active:scale-95"
+                  className={`flex items-center gap-1.5 px-5 py-2.5 rounded-xl text-xs font-bold shadow-md transition-all active:scale-95 ${
+                    glass.isGlass ? 'bg-blue-600 text-white hover:bg-blue-500' : 'text-black'
+                  }`}
+                  style={!glass.isGlass ? { backgroundColor: settings.accentColor } : undefined}
                 >
                   <Save className="w-3.5 h-3.5" />
                   <span>Save Changes</span>

@@ -17,6 +17,8 @@ import {
 } from 'lucide-react';
 import { usePlayer, usePlaybackTime } from '../context/PlayerContext';
 import { getTrackDynamicPalette, DEFAULT_FALLBACK_ART, getTrackCoverArt } from '../utils/dynamicColor';
+import { getGlassTokens, isLightTheme } from '../utils/glassTheme';
+import { LiquidHeart, MagneticButton } from './MotionPrimitives';
 
 export const MiniPlayer: React.FC = () => {
   const { 
@@ -56,7 +58,8 @@ export const MiniPlayer: React.FC = () => {
 
   const progressPercent = duration > 0 ? (currentTime / duration) * 100 : 0;
   const palette = getTrackDynamicPalette(currentTrack);
-  const isLight = settings.theme === 'light' || settings.theme === 'light-silver' || settings.theme === 'warm-light';
+  const isLight = isLightTheme(settings.theme);
+  const glass = getGlassTokens(settings.theme);
 
   const formatTime = (secs: number) => {
     if (!Number.isFinite(secs) || secs < 0) return '0:00';
@@ -135,11 +138,13 @@ export const MiniPlayer: React.FC = () => {
       {/* ============================================================== */}
       {/* 1. DESKTOP / TABLET: SOLID FULL-WIDTH PERSISTENT WEB PLAYER BAR */}
       {/* ============================================================== */}
-      <div 
-        className={`hidden md:flex items-center justify-between px-6 py-2.5 w-full select-none border-t backdrop-blur-2xl transition-colors duration-300 pointer-events-auto ${
-          isLight
-            ? 'bg-white/95 text-neutral-900 border-neutral-200 shadow-[0_-4px_24px_rgba(0,0,0,0.06)]'
-            : 'bg-[#0B0D14]/95 text-white border-white/10 shadow-[0_-8px_32px_rgba(0,0,0,0.6)]'
+      <div
+        className={`hidden md:flex items-center justify-between px-5 py-2.5 w-full select-none transition-colors duration-300 pointer-events-auto ${
+          glass.isGlass
+            ? `rounded-3xl ${glass.miniPlayer}`
+            : isLight
+              ? 'border-t backdrop-blur-2xl bg-white/95 text-neutral-900 border-neutral-200 shadow-[0_-4px_24px_rgba(0,0,0,0.06)]'
+              : 'border-t backdrop-blur-2xl bg-[#0B0D14]/95 text-white border-white/10 shadow-[0_-8px_32px_rgba(0,0,0,0.6)]'
         }`}
       >
         {/* Left Section: Track Info & Artwork */}
@@ -191,17 +196,13 @@ export const MiniPlayer: React.FC = () => {
             </p>
           </div>
 
-          <button
-            onClick={() => toggleFavorite(currentTrack.id)}
-            className={`p-2 rounded-full transition-transform active:scale-90 ${
-              currentTrack.isFavorite 
-                ? 'text-rose-500' 
-                : isLight ? 'text-neutral-400 hover:text-neutral-800' : 'text-white/40 hover:text-white'
-            }`}
-            title="Toggle Favorite"
-          >
-            <Heart className={`w-4 h-4 ${currentTrack.isFavorite ? 'fill-current' : ''}`} />
-          </button>
+          <LiquidHeart
+            liked={Boolean(currentTrack.isFavorite)}
+            onToggle={() => toggleFavorite(currentTrack.id)}
+            sizeClass="w-4 h-4"
+            className="p-2 rounded-full"
+            inactiveClass={isLight ? 'text-neutral-400 hover:text-neutral-800' : 'text-white/40 hover:text-white'}
+          />
         </div>
 
         {/* Center Section: Playback Controls & Interactive Timeline */}
@@ -232,10 +233,11 @@ export const MiniPlayer: React.FC = () => {
               <SkipBack className="w-5 h-5 fill-current" />
             </button>
 
-            {/* Main Play / Pause Button */}
-            <button
+            {/* Main Play / Pause Magnetic Button */}
+            <MagneticButton
+              strength={0.28}
               onClick={togglePlayPause}
-              className="w-10 h-10 rounded-full flex items-center justify-center text-black font-black shadow-lg transition-transform hover:scale-105 active:scale-95"
+              className="w-10 h-10 rounded-full flex items-center justify-center text-black font-black shadow-lg active:scale-95"
               style={{ backgroundColor: palette.primary || settings.accentColor }}
               title={isPlaying ? 'Pause' : 'Play'}
             >
@@ -244,7 +246,7 @@ export const MiniPlayer: React.FC = () => {
               ) : (
                 <Play className="w-5 h-5 fill-current ml-0.5" />
               )}
-            </button>
+            </MagneticButton>
 
             {/* Next Track */}
             <button
@@ -418,8 +420,8 @@ export const MiniPlayer: React.FC = () => {
       {/* ============================================================== */}
       {/* 2. MOBILE: SLEEK COMPACT FLOATING BAR (FOR PHONES ONLY)        */}
       {/* ============================================================== */}
-      <div className="md:hidden relative px-3 pb-1.5 select-none pointer-events-none">
-        <div 
+      <div className={`md:hidden relative select-none pointer-events-none ${glass.isGlass ? '' : 'px-3 pb-1.5'}`}>
+        <div
           id="mini-player-bar-mobile"
           onTouchStart={handleTouchStart}
           onTouchMove={handleTouchMove}
@@ -427,14 +429,16 @@ export const MiniPlayer: React.FC = () => {
           onClick={() => setNowPlayingOpen(true)}
           style={{
             transform: `translateX(${dragX}px)`,
-            borderColor: isLight ? 'rgba(0,0,0,0.08)' : palette.border,
-            boxShadow: isLight ? '0 12px 28px -4px rgba(0,0,0,0.12)' : `0 10px 25px -5px ${palette.glow}`,
+            borderColor: glass.isGlass ? undefined : (isLight ? 'rgba(0,0,0,0.08)' : palette.border),
+            boxShadow: glass.isGlass ? undefined : (isLight ? '0 12px 28px -4px rgba(0,0,0,0.12)' : `0 10px 25px -5px ${palette.glow}`),
             transition: dragX === 0 ? 'transform 0.25s ease-out, box-shadow 0.4s ease' : 'none'
           }}
-          className={`group relative flex items-center justify-between p-2 rounded-2xl border backdrop-blur-xl cursor-pointer transition-all overflow-hidden pointer-events-auto ${
-            isLight 
-              ? 'bg-white/95 text-neutral-900 border-neutral-200/90' 
-              : 'bg-[#12141C]/95 text-white border-white/10'
+          className={`group relative flex items-center justify-between p-2 rounded-2xl cursor-pointer transition-all overflow-hidden pointer-events-auto ${
+            glass.isGlass
+              ? glass.miniPlayer
+              : isLight
+                ? 'border backdrop-blur-xl bg-white/95 text-neutral-900 border-neutral-200/90'
+                : 'border backdrop-blur-xl bg-[#12141C]/95 text-white border-white/10'
           }`}
         >
           {/* Top Hairline Progress Bar */}
@@ -491,16 +495,13 @@ export const MiniPlayer: React.FC = () => {
             className="flex items-center gap-1 flex-shrink-0 relative z-10"
             onClick={(e) => e.stopPropagation()}
           >
-            <button
-              onClick={() => toggleFavorite(currentTrack.id)}
-              className={`p-2 rounded-full transition-colors ${
-                currentTrack.isFavorite 
-                  ? 'text-rose-500' 
-                  : isLight ? 'text-neutral-400 hover:text-neutral-800' : 'text-white/60 hover:text-white'
-              }`}
-            >
-              <Heart className={`w-4 h-4 ${currentTrack.isFavorite ? 'fill-current' : ''}`} />
-            </button>
+            <LiquidHeart
+              liked={Boolean(currentTrack.isFavorite)}
+              onToggle={() => toggleFavorite(currentTrack.id)}
+              sizeClass="w-4 h-4"
+              className="p-2 rounded-full"
+              inactiveClass={isLight ? 'text-neutral-400 hover:text-neutral-800' : 'text-white/60 hover:text-white'}
+            />
 
             <button
               onClick={togglePlayPause}

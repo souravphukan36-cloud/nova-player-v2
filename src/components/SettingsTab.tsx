@@ -37,6 +37,13 @@ import {
 } from 'lucide-react';
 import { usePlayer } from '../context/PlayerContext';
 import { notificationService } from '../services/notificationService';
+import {
+  getGlassTokens,
+  isLightTheme,
+  WARM_GLASS_WALLPAPER,
+  DARK_GLASS_WALLPAPER,
+} from '../utils/glassTheme';
+import { HoldToConfirmButton, ToggleSquash } from './MotionPrimitives';
 
 const ACCENT_COLORS = [
   { name: 'Electric Purple', value: '#7C6EFF' },
@@ -49,6 +56,9 @@ const ACCENT_COLORS = [
 ];
 
 const THEMES = [
+  // Glass Themes (Matching Admin Portal Wallpapers)
+  { id: 'warm-light-glass', name: 'Warm Light Glass', mode: 'light', bg: '#F5EFE6', border: '#E7DFD5' },
+  { id: 'dark-smoked-glass', name: 'Dark Smoked Glass', mode: 'dark', bg: '#050811', border: '#273142' },
   // Dark Themes
   { id: 'amoled', name: 'AMOLED Black', mode: 'dark', bg: '#000000', border: '#262626' },
   { id: 'dark', name: 'Dark Carbon', mode: 'dark', bg: '#121216', border: '#2a2a30' },
@@ -85,7 +95,15 @@ export const SettingsTab: React.FC = () => {
     requestNotificationPermission,
   } = usePlayer();
 
-  const isLight = settings.theme === 'light' || settings.theme === 'light-silver' || settings.theme === 'warm-light';
+  const isLight = isLightTheme(settings.theme);
+  const glass = getGlassTokens(settings.theme);
+  const drawerBg = glass.isGlass
+    ? isLight ? 'bg-white/35' : 'bg-black/20'
+    : isLight ? 'bg-neutral-50/70' : 'bg-black/20';
+  const rowHover = glass.cardHover;
+  const subCardSurface = glass.isGlass
+    ? glass.subRow
+    : isLight ? 'bg-white border-neutral-200' : 'bg-white/5 border-white/5';
 
   // Expanded sections state (can expand/collapse or open modals)
   const [expandedSection, setExpandedSection] = useState<string | null>('display');
@@ -225,17 +243,13 @@ export const SettingsTab: React.FC = () => {
       {(matchesSearch(['modes and routines', 'sleep timer', 'autoplay', 'loop']) ||
         matchesSearch(['sounds and vibration', 'crossfade', 'gapless', 'soundalive', 'transition']) ||
         matchesSearch(['notifications', 'lock screen shade', 'media session'])) && (
-        <div className={`rounded-3xl border overflow-hidden transition-all shadow-sm ${
-          isLight ? 'bg-white border-black/[0.06]' : 'bg-[#18191E] border-white/5'
-        }`}>
+        <div className={`rounded-3xl overflow-hidden transition-all ${glass.card}`}>
           {/* Row 1: Modes and Routines (Purple Circle) */}
           {matchesSearch(['modes and routines', 'sleep timer', 'autoplay', 'loop']) && (
             <div>
               <div 
                 onClick={() => toggleSection('modes')}
-                className={`flex items-center justify-between p-3.5 sm:p-4 cursor-pointer transition-colors ${
-                  isLight ? 'hover:bg-neutral-50 active:bg-neutral-100' : 'hover:bg-white/5 active:bg-white/10'
-                }`}
+                className={`flex items-center justify-between p-3.5 sm:p-4 cursor-pointer transition-colors ${rowHover}`}
               >
                 <div className="flex items-center gap-3.5 min-w-0">
                   <div className="w-10 h-10 rounded-full bg-[#6366F1] flex items-center justify-center text-white shrink-0 shadow-sm">
@@ -265,22 +279,19 @@ export const SettingsTab: React.FC = () => {
               </div>
 
               {expandedSection === 'modes' && (
-                <div className={`px-4 pb-4 pt-1 space-y-3 ${isLight ? 'bg-neutral-50/70' : 'bg-black/20'}`}>
+                <div className={`px-4 pb-4 pt-1 space-y-3 ${drawerBg}`}>
                   <div className="flex items-center justify-between pt-2">
                     <div>
                       <div className={`text-xs font-bold ${isLight ? 'text-neutral-800' : 'text-white'}`}>Auto-Advance Queue Loop</div>
                       <div className={`text-[11px] ${isLight ? 'text-neutral-500' : 'text-white/50'}`}>Loop back to top when last track ends</div>
                     </div>
-                    <button
-                      onClick={() => updateSettings({ autoAdvanceLoop: !settings.autoAdvanceLoop })}
-                      className={`w-11 h-6 rounded-full transition-colors relative p-0.5 ${
-                        settings.autoAdvanceLoop ? 'bg-indigo-600' : isLight ? 'bg-neutral-300' : 'bg-white/20'
-                      }`}
-                    >
-                      <div className={`w-5 h-5 rounded-full bg-white transition-transform shadow ${
-                        settings.autoAdvanceLoop ? 'translate-x-5' : 'translate-x-0'
-                      }`} />
-                    </button>
+                    <ToggleSquash
+                      checked={Boolean(settings.autoAdvanceLoop)}
+                      onChange={() => updateSettings({ autoAdvanceLoop: !settings.autoAdvanceLoop })}
+                      activeClass="bg-indigo-600"
+                      inactiveClass={isLight ? 'bg-neutral-300' : 'bg-white/20'}
+                      ariaLabel="Auto-Advance Queue Loop"
+                    />
                   </div>
 
                   <div className="flex items-center justify-between pt-1">
@@ -299,7 +310,7 @@ export const SettingsTab: React.FC = () => {
               )}
 
               {/* Inset Divider */}
-              <div className={`h-[1px] ml-16 mr-3 ${isLight ? 'bg-neutral-100' : 'bg-white/[0.06]'}`} />
+              <div className={`h-[1px] ml-16 mr-3 ${glass.divider}`} />
             </div>
           )}
 
@@ -308,9 +319,7 @@ export const SettingsTab: React.FC = () => {
             <div>
               <div 
                 onClick={() => toggleSection('sounds')}
-                className={`flex items-center justify-between p-3.5 sm:p-4 cursor-pointer transition-colors ${
-                  isLight ? 'hover:bg-neutral-50 active:bg-neutral-100' : 'hover:bg-white/5 active:bg-white/10'
-                }`}
+                className={`flex items-center justify-between p-3.5 sm:p-4 cursor-pointer transition-colors ${rowHover}`}
               >
                 <div className="flex items-center gap-3.5 min-w-0">
                   <div className="w-10 h-10 rounded-full bg-[#2563EB] flex items-center justify-center text-white shrink-0 shadow-sm">
@@ -335,7 +344,7 @@ export const SettingsTab: React.FC = () => {
               </div>
 
               {expandedSection === 'sounds' && (
-                <div className={`px-4 pb-4 pt-1 space-y-4 ${isLight ? 'bg-neutral-50/70' : 'bg-black/20'}`}>
+                <div className={`px-4 pb-4 pt-1 space-y-4 ${drawerBg}`}>
                   {/* Streaming Audio Quality Selector (Spotify-grade) */}
                   <div className="space-y-1.5 pt-2">
                     <div className="flex items-center justify-between">
@@ -427,16 +436,13 @@ export const SettingsTab: React.FC = () => {
                       <div className={`text-xs font-bold ${isLight ? 'text-neutral-800' : 'text-white'}`}>Gapless Playback</div>
                       <div className={`text-[11px] ${isLight ? 'text-neutral-500' : 'text-white/50'}`}>Zero silence between live album tracks</div>
                     </div>
-                    <button
-                      onClick={toggleGapless}
-                      className={`w-11 h-6 rounded-full transition-colors relative p-0.5 ${
-                        settings.gapless ? 'bg-blue-600' : isLight ? 'bg-neutral-300' : 'bg-white/20'
-                      }`}
-                    >
-                      <div className={`w-5 h-5 rounded-full bg-white transition-transform shadow ${
-                        settings.gapless ? 'translate-x-5' : 'translate-x-0'
-                      }`} />
-                    </button>
+                    <ToggleSquash
+                      checked={Boolean(settings.gapless)}
+                      onChange={toggleGapless}
+                      activeClass="bg-blue-600"
+                      inactiveClass={isLight ? 'bg-neutral-300' : 'bg-white/20'}
+                      ariaLabel="Gapless Playback"
+                    />
                   </div>
 
                   {/* SoundAlive Spectrum */}
@@ -445,22 +451,19 @@ export const SettingsTab: React.FC = () => {
                       <div className={`text-xs font-bold ${isLight ? 'text-neutral-800' : 'text-white'}`}>SoundAlive Live Spectrum</div>
                       <div className={`text-[11px] ${isLight ? 'text-neutral-500' : 'text-white/50'}`}>Dynamic real-time waveform visualizer</div>
                     </div>
-                    <button
-                      onClick={() => updateSettings({ soundAliveSpectrum: !settings.soundAliveSpectrum })}
-                      className={`w-11 h-6 rounded-full transition-colors relative p-0.5 ${
-                        settings.soundAliveSpectrum ? 'bg-blue-600' : isLight ? 'bg-neutral-300' : 'bg-white/20'
-                      }`}
-                    >
-                      <div className={`w-5 h-5 rounded-full bg-white transition-transform shadow ${
-                        settings.soundAliveSpectrum ? 'translate-x-5' : 'translate-x-0'
-                      }`} />
-                    </button>
+                    <ToggleSquash
+                      checked={Boolean(settings.soundAliveSpectrum)}
+                      onChange={() => updateSettings({ soundAliveSpectrum: !settings.soundAliveSpectrum })}
+                      activeClass="bg-blue-600"
+                      inactiveClass={isLight ? 'bg-neutral-300' : 'bg-white/20'}
+                      ariaLabel="SoundAlive Live Spectrum"
+                    />
                   </div>
                 </div>
               )}
 
               {/* Inset Divider */}
-              <div className={`h-[1px] ml-16 mr-3 ${isLight ? 'bg-neutral-100' : 'bg-white/[0.06]'}`} />
+              <div className={`h-[1px] ml-16 mr-3 ${glass.divider}`} />
             </div>
           )}
 
@@ -469,9 +472,7 @@ export const SettingsTab: React.FC = () => {
             <div>
               <div 
                 onClick={() => setIEMModalOpen(true)}
-                className={`flex items-center justify-between p-3.5 sm:p-4 cursor-pointer transition-colors ${
-                  isLight ? 'hover:bg-neutral-50 active:bg-neutral-100' : 'hover:bg-white/5 active:bg-white/10'
-                }`}
+                className={`flex items-center justify-between p-3.5 sm:p-4 cursor-pointer transition-colors ${rowHover}`}
               >
                 <div className="flex items-center gap-3.5 min-w-0">
                   <div className="w-10 h-10 rounded-full bg-[#10B981] flex items-center justify-center text-white shrink-0 shadow-sm">
@@ -500,7 +501,7 @@ export const SettingsTab: React.FC = () => {
               </div>
 
               {/* Inset Divider */}
-              <div className={`h-[1px] ml-16 mr-3 ${isLight ? 'bg-neutral-100' : 'bg-white/[0.06]'}`} />
+              <div className={`h-[1px] ml-16 mr-3 ${glass.divider}`} />
             </div>
           )}
 
@@ -509,9 +510,7 @@ export const SettingsTab: React.FC = () => {
             <div>
               <div 
                 onClick={() => toggleSection('notifications')}
-                className={`flex items-center justify-between p-3.5 sm:p-4 cursor-pointer transition-colors ${
-                  isLight ? 'hover:bg-neutral-50 active:bg-neutral-100' : 'hover:bg-white/5 active:bg-white/10'
-                }`}
+                className={`flex items-center justify-between p-3.5 sm:p-4 cursor-pointer transition-colors ${rowHover}`}
               >
                 <div className="flex items-center gap-3.5 min-w-0">
                   <div className="w-10 h-10 rounded-full bg-[#F97316] flex items-center justify-center text-white shrink-0 shadow-sm">
@@ -545,23 +544,20 @@ export const SettingsTab: React.FC = () => {
               </div>
 
               {expandedSection === 'notifications' && (
-                <div className={`px-4 pb-4 pt-1 space-y-3 ${isLight ? 'bg-neutral-50/70' : 'bg-black/20'}`}>
+                <div className={`px-4 pb-4 pt-1 space-y-3 ${drawerBg}`}>
                   <div className="flex items-center justify-between pt-2">
                     <div>
                       <div className={`text-xs font-bold ${isLight ? 'text-neutral-800' : 'text-white'}`}>System Notification Controls</div>
                       <div className={`text-[11px] ${isLight ? 'text-neutral-500' : 'text-white/50'}`}>Lock screen playback widget & notifications</div>
                     </div>
                     {notifPermission === 'granted' ? (
-                      <button
-                        onClick={() => updateSettings({ systemNotificationsEnabled: !settings.systemNotificationsEnabled })}
-                        className={`w-11 h-6 rounded-full transition-colors relative p-0.5 ${
-                          settings.systemNotificationsEnabled ? 'bg-orange-600' : isLight ? 'bg-neutral-300' : 'bg-white/20'
-                        }`}
-                      >
-                        <div className={`w-5 h-5 rounded-full bg-white transition-transform shadow ${
-                          settings.systemNotificationsEnabled ? 'translate-x-5' : 'translate-x-0'
-                        }`} />
-                      </button>
+                      <ToggleSquash
+                        checked={Boolean(settings.systemNotificationsEnabled)}
+                        onChange={() => updateSettings({ systemNotificationsEnabled: !settings.systemNotificationsEnabled })}
+                        activeClass="bg-orange-600"
+                        inactiveClass={isLight ? 'bg-neutral-300' : 'bg-white/20'}
+                        ariaLabel="System Notification Controls"
+                      />
                     ) : (
                       <button
                         onClick={handleRequestNotificationPermission}
@@ -579,9 +575,9 @@ export const SettingsTab: React.FC = () => {
                   )}
 
                   {/* Native Android Media Notification Info */}
-                  <div className="p-3 rounded-2xl bg-white/[0.03] border border-white/5 space-y-1">
-                    <span className="text-[11px] font-bold text-white block">Android Live Notification & Lock Screen:</span>
-                    <p className="text-[10px] text-white/50 leading-relaxed">
+                  <div className={`p-3 rounded-2xl border space-y-1 ${subCardSurface}`}>
+                    <span className={`text-[11px] font-bold block ${glass.heading}`}>Android Live Notification & Lock Screen:</span>
+                    <p className={`text-[10px] leading-relaxed ${glass.muted}`}>
                       Plays directly through Android's Native MediaSession engine. Shows album artwork, song title, artist, live scrubber, and prev/play/pause/next buttons on your phone lock screen and notification shade.
                     </p>
                   </div>
@@ -591,7 +587,7 @@ export const SettingsTab: React.FC = () => {
           )}
 
           {/* Dedicated Home Screen App Icon Card */}
-          <div className={`p-4 border-t ${isLight ? 'border-neutral-100 bg-neutral-50/50' : 'border-white/5 bg-white/[0.01]'}`}>
+          <div className={`p-4 border-t ${isLight ? 'border-slate-900/[0.08] bg-white/25' : 'border-white/10 bg-white/[0.02]'}`}>
             <div className="flex items-center justify-between gap-3">
               <div className="flex items-center gap-3">
                 <img 
@@ -631,17 +627,13 @@ export const SettingsTab: React.FC = () => {
       {/* ============================================================== */}
       {(matchesSearch(['display', 'light mode', 'dark mode', 'color', 'screen', 'theme']) ||
         matchesSearch(['battery', 'storage', 'cache', 'folders'])) && (
-        <div className={`rounded-3xl border overflow-hidden transition-all shadow-sm ${
-          isLight ? 'bg-white border-black/[0.06]' : 'bg-[#18191E] border-white/5'
-        }`}>
+        <div className={`rounded-3xl overflow-hidden transition-all ${glass.card}`}>
           {/* Row 1: Display (Sun Lime/Yellow Circle) */}
           {matchesSearch(['display', 'light mode', 'dark mode', 'color', 'screen', 'theme']) && (
             <div>
               <div 
                 onClick={() => toggleSection('display')}
-                className={`flex items-center justify-between p-3.5 sm:p-4 cursor-pointer transition-colors ${
-                  isLight ? 'hover:bg-neutral-50 active:bg-neutral-100' : 'hover:bg-white/5 active:bg-white/10'
-                }`}
+                className={`flex items-center justify-between p-3.5 sm:p-4 cursor-pointer transition-colors ${rowHover}`}
               >
                 <div className="flex items-center gap-3.5 min-w-0">
                   <div className="w-10 h-10 rounded-full bg-[#84CC16] flex items-center justify-center text-white shrink-0 shadow-sm">
@@ -671,84 +663,90 @@ export const SettingsTab: React.FC = () => {
               </div>
 
               {expandedSection === 'display' && (
-                <div className={`px-4 pb-5 pt-2 space-y-4 ${isLight ? 'bg-neutral-50/70' : 'bg-black/20'}`}>
+                <div className={`px-4 pb-5 pt-2 space-y-4 ${drawerBg}`}>
                   
                   {/* Authentic Samsung One UI Display Preview: Light vs Dark Side-by-Side Selector */}
                   <div className="space-y-2">
-                    <div className={`text-xs font-bold tracking-tight uppercase ${isLight ? 'text-neutral-600' : 'text-white/50'}`}>
+                    <div className={`text-xs font-bold tracking-tight uppercase ${glass.muted}`}>
                       Appearance Mode
                     </div>
                     <div className="grid grid-cols-2 gap-3">
-                      {/* Light Mode Preview Phone */}
+                      {/* Warm Light Glass Preview Card */}
                       <button
                         type="button"
-                        onClick={() => updateTheme('light')}
+                        onClick={() => updateTheme('warm-light-glass')}
                         className={`p-3 rounded-2xl border flex flex-col items-center gap-2.5 transition-all text-center ${
-                          isLight 
-                            ? 'border-blue-500 bg-blue-500/10 ring-2 ring-blue-500/30' 
-                            : 'border-white/10 bg-white/5 hover:border-white/20'
+                          isLight
+                            ? 'border-blue-600 bg-blue-500/12 ring-2 ring-blue-500/25 shadow-sm'
+                            : 'border-white/12 bg-white/[0.05] hover:border-white/25'
                         }`}
                       >
-                        {/* Mini Phone Screen Mockup */}
-                        <div className="w-24 h-32 rounded-xl border border-neutral-300 bg-[#F2F4F8] p-2 flex flex-col justify-between shadow-sm overflow-hidden">
-                          <div className="space-y-1.5">
-                            <div className="w-8 h-1.5 rounded-full bg-neutral-400" />
-                            <div className="w-full h-7 rounded-lg bg-white border border-neutral-200 p-1 flex items-center gap-1">
-                              <div className="w-4 h-4 rounded bg-blue-500 shrink-0" />
-                              <div className="w-8 h-1 rounded bg-neutral-300" />
+                        <div className="relative w-24 h-32 rounded-xl border border-white/70 p-2 flex flex-col justify-between shadow-sm overflow-hidden">
+                          <img
+                            src={WARM_GLASS_WALLPAPER}
+                            alt="Warm Light Glass"
+                            className="absolute inset-0 w-full h-full object-cover"
+                          />
+                          <div className="relative z-10 space-y-1.5">
+                            <div className="w-8 h-1.5 rounded-full bg-slate-800/60" />
+                            <div className="w-full h-7 rounded-lg bg-white/70 border border-white/80 backdrop-blur-sm p-1 flex items-center gap-1 shadow-sm">
+                              <div className="w-4 h-4 rounded bg-blue-600 shrink-0" />
+                              <div className="w-8 h-1 rounded bg-slate-700/40" />
                             </div>
-                            <div className="w-full h-5 rounded-lg bg-white border border-neutral-200 p-1">
-                              <div className="w-10 h-1 rounded bg-neutral-300" />
+                            <div className="w-full h-5 rounded-lg bg-white/65 border border-white/80 backdrop-blur-sm p-1">
+                              <div className="w-10 h-1 rounded bg-slate-700/40" />
                             </div>
                           </div>
-                          <div className="w-10 h-1 rounded-full bg-neutral-400 mx-auto" />
+                          <div className="relative z-10 w-10 h-1 rounded-full bg-slate-800/45 mx-auto" />
                         </div>
-                        {/* Radio selector */}
                         <div className="flex items-center gap-2">
                           <div className={`w-4 h-4 rounded-full border flex items-center justify-center transition-colors ${
-                            isLight ? 'border-blue-500 bg-blue-500' : 'border-neutral-400'
+                            isLight ? 'border-blue-600 bg-blue-600' : 'border-neutral-400'
                           }`}>
                             {isLight && <div className="w-1.5 h-1.5 rounded-full bg-white" />}
                           </div>
-                          <span className={`text-xs font-bold ${isLight ? 'text-neutral-900' : 'text-white'}`}>
-                            Light
+                          <span className={`text-xs font-bold ${glass.heading}`}>
+                            Warm Light
                           </span>
                         </div>
                       </button>
 
-                      {/* Dark Mode Preview Phone */}
+                      {/* Dark Smoked Glass Preview Card */}
                       <button
                         type="button"
-                        onClick={() => updateTheme('amoled')}
+                        onClick={() => updateTheme('dark-smoked-glass')}
                         className={`p-3 rounded-2xl border flex flex-col items-center gap-2.5 transition-all text-center ${
-                          !isLight 
-                            ? 'border-blue-500 bg-blue-500/10 ring-2 ring-blue-500/30' 
-                            : 'border-neutral-200 bg-white hover:border-neutral-300'
+                          !isLight
+                            ? 'border-blue-500 bg-blue-500/15 ring-2 ring-blue-500/30 shadow-sm'
+                            : 'border-slate-900/10 bg-white/55 hover:border-slate-900/20'
                         }`}
                       >
-                        {/* Mini Phone Screen Mockup */}
-                        <div className="w-24 h-32 rounded-xl border border-neutral-800 bg-[#000000] p-2 flex flex-col justify-between shadow-sm overflow-hidden">
-                          <div className="space-y-1.5">
-                            <div className="w-8 h-1.5 rounded-full bg-neutral-600" />
-                            <div className="w-full h-7 rounded-lg bg-[#18191E] border border-white/10 p-1 flex items-center gap-1">
+                        <div className="relative w-24 h-32 rounded-xl border border-white/20 p-2 flex flex-col justify-between shadow-sm overflow-hidden">
+                          <img
+                            src={DARK_GLASS_WALLPAPER}
+                            alt="Dark Smoked Glass"
+                            className="absolute inset-0 w-full h-full object-cover"
+                          />
+                          <div className="relative z-10 space-y-1.5">
+                            <div className="w-8 h-1.5 rounded-full bg-white/45" />
+                            <div className="w-full h-7 rounded-lg bg-white/12 border border-white/20 backdrop-blur-sm p-1 flex items-center gap-1">
                               <div className="w-4 h-4 rounded bg-blue-500 shrink-0" />
-                              <div className="w-8 h-1 rounded bg-neutral-600" />
+                              <div className="w-8 h-1 rounded bg-white/40" />
                             </div>
-                            <div className="w-full h-5 rounded-lg bg-[#18191E] border border-white/10 p-1">
-                              <div className="w-10 h-1 rounded bg-neutral-600" />
+                            <div className="w-full h-5 rounded-lg bg-white/10 border border-white/18 backdrop-blur-sm p-1">
+                              <div className="w-10 h-1 rounded bg-white/35" />
                             </div>
                           </div>
-                          <div className="w-10 h-1 rounded-full bg-neutral-600 mx-auto" />
+                          <div className="relative z-10 w-10 h-1 rounded-full bg-white/40 mx-auto" />
                         </div>
-                        {/* Radio selector */}
                         <div className="flex items-center gap-2">
                           <div className={`w-4 h-4 rounded-full border flex items-center justify-center transition-colors ${
                             !isLight ? 'border-blue-500 bg-blue-500' : 'border-neutral-400'
                           }`}>
                             {!isLight && <div className="w-1.5 h-1.5 rounded-full bg-white" />}
                           </div>
-                          <span className={`text-xs font-bold ${!isLight ? 'text-white' : 'text-neutral-900'}`}>
-                            Dark
+                          <span className={`text-xs font-bold ${glass.heading}`}>
+                            Dark Smoked
                           </span>
                         </div>
                       </button>
@@ -796,22 +794,19 @@ export const SettingsTab: React.FC = () => {
                       <div className={`text-xs font-bold ${isLight ? 'text-neutral-800' : 'text-white'}`}>Top Status Bar</div>
                       <div className={`text-[11px] ${isLight ? 'text-neutral-500' : 'text-white/50'}`}>Hi-Res audio indicators & DSP tag</div>
                     </div>
-                    <button
-                      onClick={() => updateSettings({ showTopStatusBar: !settings.showTopStatusBar })}
-                      className={`w-11 h-6 rounded-full transition-colors relative p-0.5 ${
-                        settings.showTopStatusBar ? 'bg-lime-600' : isLight ? 'bg-neutral-300' : 'bg-white/20'
-                      }`}
-                    >
-                      <div className={`w-5 h-5 rounded-full bg-white transition-transform shadow ${
-                        settings.showTopStatusBar ? 'translate-x-5' : 'translate-x-0'
-                      }`} />
-                    </button>
+                    <ToggleSquash
+                      checked={Boolean(settings.showTopStatusBar)}
+                      onChange={() => updateSettings({ showTopStatusBar: !settings.showTopStatusBar })}
+                      activeClass="bg-lime-600"
+                      inactiveClass={isLight ? 'bg-neutral-300' : 'bg-white/20'}
+                      ariaLabel="Top Status Bar"
+                    />
                   </div>
                 </div>
               )}
 
               {/* Inset Divider */}
-              <div className={`h-[1px] ml-16 mr-3 ${isLight ? 'bg-neutral-100' : 'bg-white/[0.06]'}`} />
+              <div className={`h-[1px] ml-16 mr-3 ${glass.divider}`} />
             </div>
           )}
 
@@ -820,9 +815,7 @@ export const SettingsTab: React.FC = () => {
             <div>
               <div 
                 onClick={() => toggleSection('storage')}
-                className={`flex items-center justify-between p-3.5 sm:p-4 cursor-pointer transition-colors ${
-                  isLight ? 'hover:bg-neutral-50 active:bg-neutral-100' : 'hover:bg-white/5 active:bg-white/10'
-                }`}
+                className={`flex items-center justify-between p-3.5 sm:p-4 cursor-pointer transition-colors ${rowHover}`}
               >
                 <div className="flex items-center gap-3.5 min-w-0">
                   <div className="w-10 h-10 rounded-full bg-[#22C55E] flex items-center justify-center text-white shrink-0 shadow-sm">
@@ -847,7 +840,7 @@ export const SettingsTab: React.FC = () => {
               </div>
 
               {expandedSection === 'storage' && (
-                <div className={`px-4 pb-4 pt-1 space-y-3 ${isLight ? 'bg-neutral-50/70' : 'bg-black/20'}`}>
+                <div className={`px-4 pb-4 pt-1 space-y-3 ${drawerBg}`}>
                   <div className="flex items-center justify-between pt-2">
                     <div>
                       <div className={`text-xs font-bold ${isLight ? 'text-neutral-800' : 'text-white'}`}>Local Folder Scanner</div>
@@ -862,13 +855,17 @@ export const SettingsTab: React.FC = () => {
                   </div>
 
                   <div className="flex items-center justify-between pt-2 border-t border-black/5">
-                    <button
-                      onClick={handleClearCache}
+                    <HoldToConfirmButton
+                      onConfirm={handleClearCache}
+                      holdMs={1000}
+                      confirmLabel="Keep holding to clear..."
+                      fillClassName="bg-rose-500/30"
                       className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 text-rose-500 text-xs font-semibold transition-colors"
+                      title="Hold to clear track cache"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
-                      <span>Clear Track Cache ({tracks.length})</span>
-                    </button>
+                      <span>Hold to Clear Cache ({tracks.length})</span>
+                    </HoldToConfirmButton>
 
                     {cacheCleared && (
                       <span className="text-xs text-emerald-500 font-semibold flex items-center gap-1">
@@ -890,17 +887,13 @@ export const SettingsTab: React.FC = () => {
         matchesSearch(['themes', 'light theme', 'dark theme', 'amoled', 'slate', 'cream']) ||
         matchesSearch(['home screen', 'shelves', 'quick picks', 'mood', 'resume card']) ||
         matchesSearch(['lock screen', 'widget'])) && (
-        <div className={`rounded-3xl border overflow-hidden transition-all shadow-sm ${
-          isLight ? 'bg-white border-black/[0.06]' : 'bg-[#18191E] border-white/5'
-        }`}>
+        <div className={`rounded-3xl overflow-hidden transition-all ${glass.card}`}>
           {/* Row 1: Wallpaper and style (Pink Circle) */}
           {matchesSearch(['wallpaper and style', 'accent color', 'color', 'palette']) && (
             <div>
               <div 
                 onClick={() => toggleSection('wallpaper')}
-                className={`flex items-center justify-between p-3.5 sm:p-4 cursor-pointer transition-colors ${
-                  isLight ? 'hover:bg-neutral-50 active:bg-neutral-100' : 'hover:bg-white/5 active:bg-white/10'
-                }`}
+                className={`flex items-center justify-between p-3.5 sm:p-4 cursor-pointer transition-colors ${rowHover}`}
               >
                 <div className="flex items-center gap-3.5 min-w-0">
                   <div className="w-10 h-10 rounded-full bg-[#EC4899] flex items-center justify-center text-white shrink-0 shadow-sm">
@@ -929,7 +922,7 @@ export const SettingsTab: React.FC = () => {
               </div>
 
               {expandedSection === 'wallpaper' && (
-                <div className={`px-4 pb-4 pt-1 space-y-3 ${isLight ? 'bg-neutral-50/70' : 'bg-black/20'}`}>
+                <div className={`px-4 pb-4 pt-1 space-y-3 ${drawerBg}`}>
                   <div className="space-y-1.5 pt-2">
                     <span className={`text-xs font-bold ${isLight ? 'text-neutral-800' : 'text-white'}`}>Accent Color Palette</span>
                     <div className="flex flex-wrap gap-2 pt-1">
@@ -976,7 +969,7 @@ export const SettingsTab: React.FC = () => {
               )}
 
               {/* Inset Divider */}
-              <div className={`h-[1px] ml-16 mr-3 ${isLight ? 'bg-neutral-100' : 'bg-white/[0.06]'}`} />
+              <div className={`h-[1px] ml-16 mr-3 ${glass.divider}`} />
             </div>
           )}
 
@@ -985,9 +978,7 @@ export const SettingsTab: React.FC = () => {
             <div>
               <div 
                 onClick={() => toggleSection('themes')}
-                className={`flex items-center justify-between p-3.5 sm:p-4 cursor-pointer transition-colors ${
-                  isLight ? 'hover:bg-neutral-50 active:bg-neutral-100' : 'hover:bg-white/5 active:bg-white/10'
-                }`}
+                className={`flex items-center justify-between p-3.5 sm:p-4 cursor-pointer transition-colors ${rowHover}`}
               >
                 <div className="flex items-center gap-3.5 min-w-0">
                   <div className="w-10 h-10 rounded-full bg-[#D946EF] flex items-center justify-center text-white shrink-0 shadow-sm">
@@ -997,8 +988,8 @@ export const SettingsTab: React.FC = () => {
                     <h3 className={`text-[15px] font-semibold tracking-tight ${isLight ? 'text-neutral-900' : 'text-white'}`}>
                       Themes
                     </h3>
-                    <p className={`text-xs truncate ${isLight ? 'text-neutral-500' : 'text-white/50'}`}>
-                      AMOLED, Slate, One UI Light, Warm Cream
+                    <p className={`text-xs truncate ${glass.muted}`}>
+                      Warm Light Glass, Dark Smoked Glass, AMOLED, Slate
                     </p>
                   </div>
                 </div>
@@ -1012,7 +1003,7 @@ export const SettingsTab: React.FC = () => {
               </div>
 
               {expandedSection === 'themes' && (
-                <div className={`px-4 pb-4 pt-1 space-y-3 ${isLight ? 'bg-neutral-50/70' : 'bg-black/20'}`}>
+                <div className={`px-4 pb-4 pt-1 space-y-3 ${drawerBg}`}>
                   <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 pt-2">
                     {THEMES.map((theme) => {
                       const isSelected = settings.theme === theme.id;
@@ -1051,7 +1042,7 @@ export const SettingsTab: React.FC = () => {
               )}
 
               {/* Inset Divider */}
-              <div className={`h-[1px] ml-16 mr-3 ${isLight ? 'bg-neutral-100' : 'bg-white/[0.06]'}`} />
+              <div className={`h-[1px] ml-16 mr-3 ${glass.divider}`} />
             </div>
           )}
 
@@ -1060,9 +1051,7 @@ export const SettingsTab: React.FC = () => {
             <div>
               <div 
                 onClick={() => toggleSection('home-screen')}
-                className={`flex items-center justify-between p-3.5 sm:p-4 cursor-pointer transition-colors ${
-                  isLight ? 'hover:bg-neutral-50 active:bg-neutral-100' : 'hover:bg-white/5 active:bg-white/10'
-                }`}
+                className={`flex items-center justify-between p-3.5 sm:p-4 cursor-pointer transition-colors ${rowHover}`}
               >
                 <div className="flex items-center gap-3.5 min-w-0">
                   <div className="w-10 h-10 rounded-full bg-[#2563EB] flex items-center justify-center text-white shrink-0 shadow-sm">
@@ -1087,22 +1076,19 @@ export const SettingsTab: React.FC = () => {
               </div>
 
               {expandedSection === 'home-screen' && (
-                <div className={`px-4 pb-4 pt-1 space-y-3 ${isLight ? 'bg-neutral-50/70' : 'bg-black/20'}`}>
+                <div className={`px-4 pb-4 pt-1 space-y-3 ${drawerBg}`}>
                   <div className="flex items-center justify-between pt-2">
                     <div>
                       <div className={`text-xs font-bold ${isLight ? 'text-neutral-800' : 'text-white'}`}>Hero Resume Card</div>
                       <div className={`text-[11px] ${isLight ? 'text-neutral-500' : 'text-white/50'}`}>Floating artwork with live progress bar</div>
                     </div>
-                    <button
-                      onClick={() => updateSettings({ homeShowResumeCard: !settings.homeShowResumeCard })}
-                      className={`w-11 h-6 rounded-full transition-colors relative p-0.5 ${
-                        settings.homeShowResumeCard ? 'bg-blue-600' : isLight ? 'bg-neutral-300' : 'bg-white/20'
-                      }`}
-                    >
-                      <div className={`w-5 h-5 rounded-full bg-white transition-transform shadow ${
-                        settings.homeShowResumeCard ? 'translate-x-5' : 'translate-x-0'
-                      }`} />
-                    </button>
+                    <ToggleSquash
+                      checked={Boolean(settings.homeShowResumeCard)}
+                      onChange={() => updateSettings({ homeShowResumeCard: !settings.homeShowResumeCard })}
+                      activeClass="bg-blue-600"
+                      inactiveClass={isLight ? 'bg-neutral-300' : 'bg-white/20'}
+                      ariaLabel="Hero Resume Card"
+                    />
                   </div>
 
                   <div className="flex items-center justify-between pt-1">
@@ -1110,16 +1096,13 @@ export const SettingsTab: React.FC = () => {
                       <div className={`text-xs font-bold ${isLight ? 'text-neutral-800' : 'text-white'}`}>Recently Played Shelf</div>
                       <div className={`text-[11px] ${isLight ? 'text-neutral-500' : 'text-white/50'}`}>Carousel of recent listening history</div>
                     </div>
-                    <button
-                      onClick={() => updateSettings({ homeShowRecent: !settings.homeShowRecent })}
-                      className={`w-11 h-6 rounded-full transition-colors relative p-0.5 ${
-                        settings.homeShowRecent ? 'bg-blue-600' : isLight ? 'bg-neutral-300' : 'bg-white/20'
-                      }`}
-                    >
-                      <div className={`w-5 h-5 rounded-full bg-white transition-transform shadow ${
-                        settings.homeShowRecent ? 'translate-x-5' : 'translate-x-0'
-                      }`} />
-                    </button>
+                    <ToggleSquash
+                      checked={Boolean(settings.homeShowRecent)}
+                      onChange={() => updateSettings({ homeShowRecent: !settings.homeShowRecent })}
+                      activeClass="bg-blue-600"
+                      inactiveClass={isLight ? 'bg-neutral-300' : 'bg-white/20'}
+                      ariaLabel="Recently Played Shelf"
+                    />
                   </div>
 
                   <div className="pt-2 flex justify-end">
@@ -1134,7 +1117,7 @@ export const SettingsTab: React.FC = () => {
               )}
 
               {/* Inset Divider */}
-              <div className={`h-[1px] ml-16 mr-3 ${isLight ? 'bg-neutral-100' : 'bg-white/[0.06]'}`} />
+              <div className={`h-[1px] ml-16 mr-3 ${glass.divider}`} />
             </div>
           )}
 
@@ -1143,9 +1126,7 @@ export const SettingsTab: React.FC = () => {
             <div>
               <div 
                 onClick={() => setLockScreenOpen(true)}
-                className={`flex items-center justify-between p-3.5 sm:p-4 cursor-pointer transition-colors ${
-                  isLight ? 'hover:bg-neutral-50 active:bg-neutral-100' : 'hover:bg-white/5 active:bg-white/10'
-                }`}
+                className={`flex items-center justify-between p-3.5 sm:p-4 cursor-pointer transition-colors ${rowHover}`}
               >
                 <div className="flex items-center gap-3.5 min-w-0">
                   <div className="w-10 h-10 rounded-full bg-[#06B6D4] flex items-center justify-center text-white shrink-0 shadow-sm">
@@ -1177,17 +1158,13 @@ export const SettingsTab: React.FC = () => {
       {/* ============================================================== */}
       {(matchesSearch(['equalizer', 'dsp', 'dolby', '8d audio', 'bass']) ||
         matchesSearch(['car mode', 'driving'])) && (
-        <div className={`rounded-3xl border overflow-hidden transition-all shadow-sm ${
-          isLight ? 'bg-white border-black/[0.06]' : 'bg-[#18191E] border-white/5'
-        }`}>
+        <div className={`rounded-3xl overflow-hidden transition-all ${glass.card}`}>
           {/* Audio & DSP Studio (Red Circle) */}
           {matchesSearch(['equalizer', 'dsp', 'dolby', '8d audio', 'bass']) && (
             <div>
               <div 
                 onClick={() => setEqualizerOpen(true)}
-                className={`flex items-center justify-between p-3.5 sm:p-4 cursor-pointer transition-colors ${
-                  isLight ? 'hover:bg-neutral-50 active:bg-neutral-100' : 'hover:bg-white/5 active:bg-white/10'
-                }`}
+                className={`flex items-center justify-between p-3.5 sm:p-4 cursor-pointer transition-colors ${rowHover}`}
               >
                 <div className="flex items-center gap-3.5 min-w-0">
                   <div className="w-10 h-10 rounded-full bg-[#EF4444] flex items-center justify-center text-white shrink-0 shadow-sm">
@@ -1211,7 +1188,7 @@ export const SettingsTab: React.FC = () => {
               </div>
 
               {/* Inset Divider */}
-              <div className={`h-[1px] ml-16 mr-3 ${isLight ? 'bg-neutral-100' : 'bg-white/[0.06]'}`} />
+              <div className={`h-[1px] ml-16 mr-3 ${glass.divider}`} />
             </div>
           )}
 
@@ -1220,9 +1197,7 @@ export const SettingsTab: React.FC = () => {
             <div>
               <div 
                 onClick={() => setCarModeOpen(true)}
-                className={`flex items-center justify-between p-3.5 sm:p-4 cursor-pointer transition-colors ${
-                  isLight ? 'hover:bg-neutral-50 active:bg-neutral-100' : 'hover:bg-white/5 active:bg-white/10'
-                }`}
+                className={`flex items-center justify-between p-3.5 sm:p-4 cursor-pointer transition-colors ${rowHover}`}
               >
                 <div className="flex items-center gap-3.5 min-w-0">
                   <div className="w-10 h-10 rounded-full bg-[#F59E0B] flex items-center justify-center text-white shrink-0 shadow-sm">
@@ -1245,16 +1220,14 @@ export const SettingsTab: React.FC = () => {
           )}
 
           {/* Inset Divider */}
-          <div className={`h-[1px] ml-16 mr-3 ${isLight ? 'bg-neutral-100' : 'bg-white/[0.06]'}`} />
+          <div className={`h-[1px] ml-16 mr-3 ${glass.divider}`} />
 
           {/* App Permissions & System Access (Emerald Shield) */}
           {matchesSearch(['permission', 'access', 'storage', 'notification', 'media session', 'battery', 'wake lock']) && (
             <div>
               <div 
                 onClick={() => toggleSection('permissions')}
-                className={`flex items-center justify-between p-3.5 sm:p-4 cursor-pointer transition-colors ${
-                  isLight ? 'hover:bg-neutral-50 active:bg-neutral-100' : 'hover:bg-white/5 active:bg-white/10'
-                }`}
+                className={`flex items-center justify-between p-3.5 sm:p-4 cursor-pointer transition-colors ${rowHover}`}
               >
                 <div className="flex items-center gap-3.5 min-w-0">
                   <div className="w-10 h-10 rounded-full bg-emerald-600 flex items-center justify-center text-white shrink-0 shadow-sm">
@@ -1282,16 +1255,14 @@ export const SettingsTab: React.FC = () => {
               </div>
 
               {expandedSection === 'permissions' && (
-                <div className={`px-4 pb-4 pt-2 space-y-3 ${isLight ? 'bg-neutral-50/70' : 'bg-black/20'}`}>
+                <div className={`px-4 pb-4 pt-2 space-y-3 ${drawerBg}`}>
                   <p className={`text-xs leading-relaxed ${isLight ? 'text-neutral-600' : 'text-white/60'}`}>
                     NOVA Player requires minimal device permissions to guarantee smooth background audio, lock screen controls, and offline song storage without battery drain.
                   </p>
 
                   <div className="space-y-2 pt-1">
                     {/* 1. Storage & Files */}
-                    <div className={`p-3 rounded-2xl border flex items-start gap-3 ${
-                      isLight ? 'bg-white border-neutral-200' : 'bg-white/5 border-white/5'
-                    }`}>
+                    <div className={`p-3 rounded-2xl border flex items-start gap-3 ${subCardSurface}`}>
                       <HardDrive className="w-5 h-5 text-blue-500 shrink-0 mt-0.5" />
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center justify-between">
@@ -1309,9 +1280,7 @@ export const SettingsTab: React.FC = () => {
                     </div>
 
                     {/* 2. Media Notifications & Lock Screen */}
-                    <div className={`p-3 rounded-2xl border flex items-start gap-3 ${
-                      isLight ? 'bg-white border-neutral-200' : 'bg-white/5 border-white/5'
-                    }`}>
+                    <div className={`p-3 rounded-2xl border flex items-start gap-3 ${subCardSurface}`}>
                       <Bell className="w-5 h-5 text-indigo-500 shrink-0 mt-0.5" />
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center justify-between">
@@ -1329,9 +1298,7 @@ export const SettingsTab: React.FC = () => {
                     </div>
 
                     {/* 3. Screen Wake Lock & Background Audio */}
-                    <div className={`p-3 rounded-2xl border flex items-start gap-3 ${
-                      isLight ? 'bg-white border-neutral-200' : 'bg-white/5 border-white/5'
-                    }`}>
+                    <div className={`p-3 rounded-2xl border flex items-start gap-3 ${subCardSurface}`}>
                       <Battery className="w-5 h-5 text-emerald-500 shrink-0 mt-0.5" />
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center justify-between">
@@ -1349,9 +1316,7 @@ export const SettingsTab: React.FC = () => {
                     </div>
 
                     {/* 4. Microphone (Speech Search) */}
-                    <div className={`p-3 rounded-2xl border flex items-start gap-3 ${
-                      isLight ? 'bg-white border-neutral-200' : 'bg-white/5 border-white/5'
-                    }`}>
+                    <div className={`p-3 rounded-2xl border flex items-start gap-3 ${subCardSurface}`}>
                       <Mic className="w-5 h-5 text-amber-500 shrink-0 mt-0.5" />
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center justify-between">
@@ -1369,9 +1334,7 @@ export const SettingsTab: React.FC = () => {
                     </div>
 
                     {/* 5. Network Access (Telegram Private Cloud) */}
-                    <div className={`p-3 rounded-2xl border flex items-start gap-3 ${
-                      isLight ? 'bg-white border-neutral-200' : 'bg-white/5 border-white/5'
-                    }`}>
+                    <div className={`p-3 rounded-2xl border flex items-start gap-3 ${subCardSurface}`}>
                       <Smartphone className="w-5 h-5 text-purple-500 shrink-0 mt-0.5" />
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center justify-between">
@@ -1394,16 +1357,14 @@ export const SettingsTab: React.FC = () => {
           )}
 
           {/* Inset Divider */}
-          <div className={`h-[1px] ml-16 mr-3 ${isLight ? 'bg-neutral-100' : 'bg-white/[0.06]'}`} />
+          <div className={`h-[1px] ml-16 mr-3 ${glass.divider}`} />
 
           {/* Data Safety & Anti-Loss Backup (Playlists, Favorites & Settings) */}
           {matchesSearch(['backup', 'restore', 'data', 'safety', 'export', 'import', 'loss', 'playlist', 'save']) && (
             <div>
               <div 
                 onClick={() => toggleSection('backup')}
-                className={`flex items-center justify-between p-3.5 sm:p-4 cursor-pointer transition-colors ${
-                  isLight ? 'hover:bg-neutral-50 active:bg-neutral-100' : 'hover:bg-white/5 active:bg-white/10'
-                }`}
+                className={`flex items-center justify-between p-3.5 sm:p-4 cursor-pointer transition-colors ${rowHover}`}
               >
                 <div className="flex items-center gap-3.5 min-w-0 flex-1 pr-2">
                   <div className="w-10 h-10 rounded-full bg-gradient-to-tr from-cyan-600 to-blue-600 flex items-center justify-center text-white shrink-0 shadow-sm">
@@ -1435,7 +1396,7 @@ export const SettingsTab: React.FC = () => {
               </div>
 
               {expandedSection === 'backup' && (
-                <div className={`px-4 pb-5 pt-3 space-y-4 ${isLight ? 'bg-neutral-50/70' : 'bg-black/20'}`}>
+                <div className={`px-4 pb-5 pt-3 space-y-4 ${drawerBg}`}>
                   {backupStatus && (
                     <div className="p-3 rounded-2xl bg-cyan-500/15 border border-cyan-500/30 text-cyan-300 text-xs font-bold flex items-center gap-2 animate-in fade-in">
                       <CheckCircle2 className="w-4 h-4 text-cyan-400 shrink-0" />
@@ -1470,8 +1431,8 @@ export const SettingsTab: React.FC = () => {
                     </button>
 
                     {/* Restore Backup Button with File Input */}
-                    <label className="p-3.5 rounded-2xl border border-white/10 hover:border-white/20 bg-white/5 hover:bg-white/10 text-white font-bold text-xs flex items-center justify-center gap-2.5 cursor-pointer active:scale-[0.98] transition-all">
-                      <Upload className="w-4 h-4 text-cyan-400" />
+                    <label className={`p-3.5 rounded-2xl font-bold text-xs flex items-center justify-center gap-2.5 cursor-pointer active:scale-[0.98] transition-all ${glass.chip}`}>
+                      <Upload className="w-4 h-4 text-cyan-500" />
                       <span>Restore from Backup File</span>
                       <input 
                         type="file" 
@@ -1503,72 +1464,66 @@ export const SettingsTab: React.FC = () => {
       {/* ============================================================== */}
       {/* GROUP 5: STANDALONE ABOUT NOVA PLAYER CARD (Screenshot 4)     */}
       {/* ============================================================== */}
-      <div className={`rounded-3xl border p-6 sm:p-8 text-center space-y-5 transition-all shadow-md ${
-        isLight ? 'bg-white border-black/[0.06]' : 'bg-[#12151f] border-white/5'
-      }`}>
+      <div className={`rounded-3xl p-6 sm:p-8 text-center space-y-5 transition-all ${glass.card}`}>
         {/* Coral/Rose Squircle Phone Icon */}
-        <div className="w-16 h-16 rounded-2xl bg-[#f43f5e] mx-auto flex items-center justify-center shadow-lg shadow-rose-950/40">
+        <div className="w-16 h-16 rounded-2xl bg-[#f43f5e] mx-auto flex items-center justify-center shadow-lg shadow-rose-950/30">
           <Smartphone className="w-8 h-8 text-black stroke-[2.2]" />
         </div>
 
         <div>
-          <h2 className={`text-2xl font-bold tracking-tight ${isLight ? 'text-neutral-900' : 'text-white'}`}>
+          <h2 className={`text-2xl font-bold tracking-tight ${glass.heading}`}>
             NOVA Player
           </h2>
-          <p className={`text-xs sm:text-sm mt-0.5 ${isLight ? 'text-neutral-500' : 'text-neutral-400'}`}>
+          <p className={`text-xs sm:text-sm mt-0.5 ${glass.muted}`}>
             High-Fidelity Personal Audio Player
           </p>
         </div>
 
         {/* Creator Banner */}
         <div className={`rounded-2xl p-3.5 sm:p-4 text-center border ${
-          isLight ? 'bg-rose-50 border-rose-200' : 'bg-[#221018] border-rose-500/20'
+          isLight ? 'bg-rose-50/75 border-rose-200/80 backdrop-blur-md' : 'bg-[#221018]/75 border-rose-500/25 backdrop-blur-md'
         }`}>
           <div className={`text-[10px] font-bold tracking-widest uppercase ${
-            isLight ? 'text-rose-600' : 'text-neutral-400'
+            isLight ? 'text-rose-600' : 'text-neutral-300'
           }`}>
             CREATOR & LEAD ENGINEER
           </div>
-          <div className="text-base font-bold text-white mt-1 flex items-center justify-center gap-2">
-            <span className={isLight ? 'text-neutral-900' : 'text-white'}>Developed by Sourav Phukan</span>
+          <div className="text-base font-bold mt-1 flex items-center justify-center gap-2">
+            <span className={glass.heading}>Developed by Sourav Phukan</span>
             <span className="w-2.5 h-2.5 rounded-full bg-rose-500 inline-block" />
           </div>
         </div>
 
         {/* 2-Column Specs Grid */}
         <div className={`rounded-2xl p-4 grid grid-cols-2 text-left gap-4 border ${
-          isLight ? 'bg-neutral-50 border-neutral-200' : 'bg-[#1a1e29] border-white/5'
+          glass.isGlass ? glass.subRow : isLight ? 'bg-neutral-50 border-neutral-200' : 'bg-[#1a1e29] border-white/5'
         }`}>
           <div>
-            <div className={`text-[10px] font-bold tracking-wider uppercase ${isLight ? 'text-neutral-500' : 'text-neutral-400'}`}>
+            <div className={`text-[10px] font-bold tracking-wider uppercase ${glass.muted}`}>
               APP VERSION
             </div>
-            <div className={`text-sm font-semibold mt-0.5 ${isLight ? 'text-neutral-900' : 'text-white'}`}>
+            <div className={`text-sm font-semibold mt-0.5 ${glass.heading}`}>
               v3.5.0 Release
             </div>
           </div>
           <div>
-            <div className={`text-[10px] font-bold tracking-wider uppercase ${isLight ? 'text-neutral-500' : 'text-neutral-400'}`}>
+            <div className={`text-[10px] font-bold tracking-wider uppercase ${glass.muted}`}>
               DSP ENGINE
             </div>
-            <div className="text-sm font-semibold text-emerald-400 mt-0.5 flex items-center gap-1.5">
-              <span className="w-2 h-2 rounded-full bg-emerald-400 inline-block" />
+            <div className="text-sm font-semibold text-emerald-500 mt-0.5 flex items-center gap-1.5">
+              <span className="w-2 h-2 rounded-full bg-emerald-500 inline-block" />
               <span>10–Band Studio DSP</span>
             </div>
           </div>
         </div>
 
         {/* Quote */}
-        <p className={`text-xs italic px-3 sm:px-6 leading-relaxed ${
-          isLight ? 'text-neutral-600' : 'text-neutral-400'
-        }`}>
+        <p className={`text-xs italic px-3 sm:px-6 leading-relaxed ${glass.muted}`}>
           "Crafted with dedication by Sourav Phukan for music lovers who appreciate pristine audio quality."
         </p>
 
         {/* Guarantee */}
-        <div className={`flex flex-wrap items-center justify-center gap-1.5 text-[11px] pt-1 ${
-          isLight ? 'text-neutral-600' : 'text-neutral-400'
-        }`}>
+        <div className={`flex flex-wrap items-center justify-center gap-1.5 text-[11px] pt-1 ${glass.muted}`}>
           <ShieldCheck className="w-4 h-4 text-emerald-500 shrink-0" />
           <span>Cloud Streaming • Zero Tracking • Studio Audio</span>
         </div>

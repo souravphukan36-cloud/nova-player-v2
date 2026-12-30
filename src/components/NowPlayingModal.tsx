@@ -28,6 +28,7 @@ import {
 import { usePlayer, usePlaybackTime } from '../context/PlayerContext';
 import { getTrackDynamicPalette, isCoverArtImage, DEFAULT_FALLBACK_ART, getResolvedCoverArt, getTrackCoverArt } from '../utils/dynamicColor';
 import { AudioQualityModal } from './AudioQualityModal';
+import { LiquidHeart } from './MotionPrimitives';
 
 export const NowPlayingModal: React.FC = () => {
   const [qualityModalOpen, setQualityModalOpen] = useState(false);
@@ -490,16 +491,13 @@ export const NowPlayingModal: React.FC = () => {
 
             {/* Heart and 3-dots buttons */}
             <div className="flex items-center gap-1.5 flex-shrink-0">
-              <button
-                id="np-btn-favorite"
-                onClick={() => toggleFavorite(currentTrack.id)}
-                className={`p-2.5 rounded-full hover:bg-white/10 transition-transform active:scale-125 ${
-                  currentTrack.isFavorite ? 'text-rose-500' : 'text-white/70 hover:text-white'
-                }`}
-                title="Toggle Favorite"
-              >
-                <Heart className={`w-6 h-6 ${currentTrack.isFavorite ? 'fill-current' : ''}`} />
-              </button>
+              <LiquidHeart
+                liked={Boolean(currentTrack.isFavorite)}
+                onToggle={() => toggleFavorite(currentTrack.id)}
+                sizeClass="w-6 h-6"
+                className="p-2.5 rounded-full hover:bg-white/10"
+                inactiveClass="text-white/70 hover:text-white"
+              />
 
               <button
                 onClick={() => setShowTrackDetails(!showTrackDetails)}

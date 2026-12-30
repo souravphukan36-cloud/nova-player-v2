@@ -39,7 +39,7 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
     tracks 
   } = usePlayer();
 
-  const isLight = settings.theme === 'light' || settings.theme === 'light-silver' || settings.theme === 'warm-light';
+  const isLight = settings.theme === 'light' || settings.theme === 'light-silver' || settings.theme === 'warm-light' || settings.theme === 'warm-light-glass';
   const isColor = settings.theme.startsWith('color-');
 
   // Navigation Items arranged cleanly line-by-line from top to bottom

@@ -25,6 +25,7 @@ import {
   logoutSession,
 } from './services/memberAuthService';
 import { MainTab, LibrarySubTab } from './types';
+import { getGlassTokens, getGlassWallpaper, isLightTheme } from './utils/glassTheme';
 
 function checkIsAdminUrl(): boolean {
   if (typeof window === 'undefined') return false;
@@ -41,6 +42,7 @@ interface MainLayoutProps {
 const MainLayout: React.FC<MainLayoutProps> = ({ onLogout }) => {
   const [currentTab, setCurrentTab] = useState<MainTab>('home');
   const [librarySubTab, setLibrarySubTab] = useState<LibrarySubTab>('songs');
+  const [selectedArtistForProfile, setSelectedArtistForProfile] = useState<string | null>(null);
 
   const {
     settings,
@@ -133,9 +135,16 @@ const MainLayout: React.FC<MainLayoutProps> = ({ onLogout }) => {
   }, [handleBackNavigation]);
 
   const handleNavigateToLibrary = (subTab?: string) => {
+    setSelectedArtistForProfile(null);
     if (subTab) {
       setLibrarySubTab(subTab as LibrarySubTab);
     }
+    setCurrentTab('library');
+  };
+
+  const handleOpenArtistProfile = (artistName: string) => {
+    setLibrarySubTab('artists');
+    setSelectedArtistForProfile(artistName);
     setCurrentTab('library');
   };
 
@@ -169,7 +178,7 @@ const MainLayout: React.FC<MainLayoutProps> = ({ onLogout }) => {
     }
   };
 
-  // Determine theme background
+  // Determine theme background & glass tokens
   const themeBgMap: Record<string, string> = {
     amoled: '#000000',
     dark: '#0A0C10',
@@ -178,16 +187,21 @@ const MainLayout: React.FC<MainLayoutProps> = ({ onLogout }) => {
     light: '#F8FAFC',
     'light-silver': '#FFFFFF',
     'warm-light': '#FAF7F2',
+    'warm-light-glass': '#F5EFE6',
+    'dark-smoked-glass': '#050811',
     'color-emerald': '#041d14',
     'color-violet': '#0f0c20',
     'color-sunset': '#1c0b14',
     'color-cyan': '#041525',
   };
-  const isLight = settings.theme === 'light' || settings.theme === 'light-silver' || settings.theme === 'warm-light';
+  const isLight = isLightTheme(settings.theme);
+  const glass = getGlassTokens(settings.theme);
+  const wallpaper = getGlassWallpaper(settings.theme);
   const bgColor = themeBgMap[settings.theme] || (isLight ? '#F8FAFC' : '#0A0C10');
 
   useEffect(() => {
     if (typeof document !== 'undefined') {
+      document.documentElement.classList.toggle('dark', !isLight);
       document.body.classList.toggle('theme-light', isLight);
       document.body.style.backgroundColor = bgColor;
     }
@@ -196,13 +210,26 @@ const MainLayout: React.FC<MainLayoutProps> = ({ onLogout }) => {
   return (
     <div
       className={`fixed inset-0 w-full h-full flex flex-col overflow-hidden transition-colors duration-300 select-none ${
-        isLight ? 'theme-light text-neutral-900' : 'text-neutral-100'
+        isLight ? 'theme-light text-slate-900' : 'text-neutral-100'
       }`}
       style={{ backgroundColor: bgColor }}
     >
-      {/* Centered One UI Container */}
-      <div className="w-full flex-1 flex flex-col min-h-0 h-full relative overflow-hidden max-w-md sm:max-w-lg md:max-w-xl mx-auto">
-        {/* Top Header matching original One UI design */}
+      {/* Shared Ambient Wallpaper Backdrop (matches Admin Warm Light / Dark Smoked Glass) */}
+      {wallpaper && (
+        <div className="fixed inset-0 z-0 pointer-events-none overflow-hidden">
+          <img
+            src={wallpaper}
+            alt=""
+            aria-hidden="true"
+            className="w-full h-full object-cover scale-[1.04] transition-opacity duration-500"
+          />
+          <div className={`absolute inset-0 transition-colors duration-300 ${glass.scrim}`} />
+        </div>
+      )}
+
+      {/* Centered One UI / Glass Container */}
+      <div className="w-full flex-1 flex flex-col min-h-0 h-full relative z-10 overflow-hidden max-w-md sm:max-w-lg md:max-w-2xl mx-auto">
+        {/* Top Header */}
         <OneUIHeader
           title={getHeaderTitle()}
           subtitle={getHeaderSubtitle()}
@@ -213,7 +240,7 @@ const MainLayout: React.FC<MainLayoutProps> = ({ onLogout }) => {
         {/* Scrollable Tab View Area with proper bottom padding for MiniPlayer + BottomNav */}
         <main
           id="main-scroll-view"
-          className="flex-1 min-h-0 w-full overflow-y-auto overflow-x-hidden no-scrollbar pb-40"
+          className="flex-1 min-h-0 w-full overflow-y-auto overflow-x-hidden no-scrollbar pb-44"
           style={{ WebkitOverflowScrolling: 'touch' }}
         >
           <div className="w-full px-4 sm:px-5">
@@ -224,10 +251,15 @@ const MainLayout: React.FC<MainLayoutProps> = ({ onLogout }) => {
               <CloudTab />
             )}
             {currentTab === 'library' && (
-              <LibraryTab initialSubTab={librarySubTab} />
+              <LibraryTab
+                initialSubTab={librarySubTab}
+                initialArtist={selectedArtistForProfile}
+                onClearInitialArtist={() => setSelectedArtistForProfile(null)}
+                onNavigateToSearch={() => setCurrentTab('search')}
+              />
             )}
             {currentTab === 'search' && (
-              <SearchTab />
+              <SearchTab onOpenArtistProfile={handleOpenArtistProfile} />
             )}
             {currentTab === 'settings' && (
               <SettingsTab />
@@ -237,8 +269,8 @@ const MainLayout: React.FC<MainLayoutProps> = ({ onLogout }) => {
       </div>
 
       {/* Persistent Floating MiniPlayer & Bottom Navigation */}
-      <div className="fixed bottom-0 left-0 right-0 z-40 pointer-events-auto flex flex-col items-center">
-        <div className="w-full max-w-md sm:max-w-lg md:max-w-xl">
+      <div className="fixed bottom-0 left-0 right-0 z-40 pointer-events-none flex flex-col items-center">
+        <div className={`w-full pointer-events-auto ${glass.isGlass ? 'max-w-md sm:max-w-lg md:max-w-2xl px-2.5 pb-2.5 sm:pb-3' : 'max-w-md sm:max-w-lg md:max-w-2xl'}`}>
           <MiniPlayer />
           <BottomNav
             currentTab={currentTab}
@@ -340,12 +372,29 @@ export default function App() {
   }
 
   if (authStatus === 'loading') {
+    const loaderLight = (() => {
+      try {
+        const raw = localStorage.getItem('nova_settings');
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          return isLightTheme(parsed?.theme);
+        }
+      } catch {}
+      return true;
+    })();
+    const loaderGlass = getGlassTokens(loaderLight ? 'warm-light-glass' : 'dark-smoked-glass');
     return (
-      <div className="min-h-screen w-full bg-black text-white flex flex-col items-center justify-center gap-3">
-        <div className="w-12 h-12 rounded-2xl bg-[#111318] border border-white/12 flex items-center justify-center">
-          <Disc3 className="w-6 h-6 text-violet-400 animate-spin" />
+      <div className={`min-h-screen w-full relative flex flex-col items-center justify-center gap-3 overflow-hidden ${loaderLight ? 'text-slate-900' : 'text-white'}`}>
+        {loaderGlass.wallpaper && (
+          <div className="fixed inset-0 z-0 pointer-events-none">
+            <img src={loaderGlass.wallpaper} alt="" aria-hidden="true" className="w-full h-full object-cover scale-[1.04]" />
+            <div className={`absolute inset-0 ${loaderGlass.scrim}`} />
+          </div>
+        )}
+        <div className={`relative z-10 w-14 h-14 rounded-2xl flex items-center justify-center ${loaderGlass.card}`}>
+          <Disc3 className={`w-6 h-6 animate-spin ${loaderLight ? 'text-blue-600' : 'text-blue-400'}`} />
         </div>
-        <p className="text-xs text-neutral-400 tracking-wide">Checking private access...</p>
+        <p className={`relative z-10 text-xs font-medium tracking-wide ${loaderGlass.muted}`}>Checking private access...</p>
       </div>
     );
   }

@@ -98,3 +98,146 @@ input[type=range]:active::-webkit-slider-thumb {
   backface-visibility: hidden;
 }
 
+/* ===== NOVA Ultra-Light GPU Micro-Interactions ===== */
+
+/* 1. Search expand */
+.nova-search-shell {
+  transition:
+    transform 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    max-width 280ms cubic-bezier(0.22, 1, 0.36, 1);
+  transform-origin: center;
+}
+
+/* 2. Skeleton shimmer handoff */
+@keyframes nova-shimmer {
+  0% {
+    transform: translate3d(-100%, 0, 0);
+  }
+  100% {
+    transform: translate3d(100%, 0, 0);
+  }
+}
+
+.nova-skeleton {
+  position: relative;
+  overflow: hidden;
+}
+
+.nova-skeleton::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  transform: translate3d(-100%, 0, 0);
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.24) 50%,
+    transparent 100%
+  );
+  animation: nova-shimmer 1.15s ease-in-out infinite;
+}
+
+@keyframes nova-handoff {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.nova-handoff {
+  animation: nova-handoff 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* 4. Toggle squash */
+@keyframes nova-toggle-squash {
+  0% { transform: scale3d(1, 1, 1); }
+  35% { transform: scale3d(1.26, 0.8, 1); }
+  68% { transform: scale3d(0.92, 1.08, 1); }
+  100% { transform: scale3d(1, 1, 1); }
+}
+
+.nova-toggle-squash {
+  animation: nova-toggle-squash 300ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* 5. Origin-aware menu */
+@keyframes nova-origin-menu-in {
+  from {
+    opacity: 0;
+    transform: scale3d(0.84, 0.84, 1) translate3d(0, -4px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: scale3d(1, 1, 1) translate3d(0, 0, 0);
+  }
+}
+
+.nova-origin-menu {
+  animation: nova-origin-menu-in 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* 7. Button to progress sweep */
+@keyframes nova-progress-indeterminate {
+  0% { transform: translate3d(-60%, 0, 0) scaleX(0.45); }
+  50% { transform: translate3d(20%, 0, 0) scaleX(0.65); }
+  100% { transform: translate3d(110%, 0, 0) scaleX(0.45); }
+}
+
+.nova-progress-bar-indeterminate {
+  transform-origin: left center;
+  animation: nova-progress-indeterminate 1.05s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+/* 10. Liquid heart */
+@keyframes nova-liquid-heart-pop {
+  0% { transform: scale3d(1, 1, 1); }
+  28% { transform: scale3d(0.76, 1.24, 1); }
+  56% { transform: scale3d(1.28, 0.9, 1); }
+  80% { transform: scale3d(0.95, 1.05, 1); }
+  100% { transform: scale3d(1, 1, 1); }
+}
+
+@keyframes nova-liquid-drop {
+  0% {
+    opacity: 0.95;
+    transform: translate3d(0, 0, 0) scale3d(1, 1, 1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(var(--dx, 0px), var(--dy, -12px), 0) scale3d(0.25, 0.25, 1);
+  }
+}
+
+.nova-heart-pop {
+  animation: nova-liquid-heart-pop 420ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.nova-heart-drop {
+  position: absolute;
+  width: 4px;
+  height: 4px;
+  border-radius: 9999px;
+  background-color: #f43f5e;
+  pointer-events: none;
+  animation: nova-liquid-drop 440ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nova-skeleton::after,
+  .nova-handoff,
+  .nova-toggle-squash,
+  .nova-origin-menu,
+  .nova-progress-bar-indeterminate,
+  .nova-heart-pop,
+  .nova-heart-drop {
+    animation: none !important;
+  }
+  .nova-search-shell {
+    transition: none !important;
+  }
+}

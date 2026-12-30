@@ -49,6 +49,7 @@ import {
 } from '../services/memberAuthService';
 import { AdminMembersPanel } from './AdminMembersPanel';
 import { LibraryTrendChart, FormatDonutChart } from './AdminGlassCharts';
+import { ProgressActionButton } from './MotionPrimitives';
 import { Track } from '../types';
 import warmGlassBg from '../assets/images/admin_glass_warm_1798579848552.jpg';
 import darkGlassBg from '../assets/images/admin_glass_dark_1798579847050.jpg';
@@ -67,6 +68,22 @@ interface AdminStats {
   cacheSizeMB: string;
   channelId: string;
   botConnected: boolean;
+  telegramTokenStatus?: 'ok' | 'unauthorized' | 'unknown';
+  telegramBotUsername?: string;
+  lastTelegramSyncError?: string | null;
+  lastTelegramScanRange?: string;
+  lastRealMessageId?: number;
+  isDeepScanning?: boolean;
+  scanProgress?: {
+    active: boolean;
+    mode: 'recent' | 'full' | '';
+    scanned: number;
+    total: number;
+    found: number;
+    maxId: number;
+    minId: number;
+    startedAt: number;
+  };
   serverUptime: number;
   membersTotalCount?: number;
   membersActiveCount?: number;
@@ -365,6 +382,52 @@ export const AdminWebPortal: React.FC<AdminWebPortalProps> = ({ onBackToApp }) =
     setIsAuthenticated(false);
   };
 
+  const pollScanStatusUntilDone = async () => {
+    for (let i = 0; i < 180; i++) {
+      await new Promise((r) => setTimeout(r, 2000));
+      try {
+        const sRes = await fetch('/api/telegram/sync-status', {
+          credentials: 'include',
+          headers: getAuthHeaders(),
+        });
+        if (!sRes.ok) break;
+        const sData = await sRes.json().catch(() => null);
+        if (!sData) break;
+        setStats((prev) =>
+          prev
+            ? {
+                ...prev,
+                isDeepScanning: Boolean(sData.isDeepScanning),
+                scanProgress: sData.scanProgress,
+                telegramTokenStatus: sData.telegramTokenStatus,
+                telegramBotUsername: sData.telegramBotUsername,
+                lastTelegramSyncError: sData.lastTelegramSyncError,
+                lastTelegramScanRange: sData.lastTelegramScanRange,
+                lastTelegramSyncAt: sData.lastTelegramSyncAt,
+                lastTelegramAddedCount: sData.lastTelegramAddedCount,
+                lastRealMessageId: sData.lastRealMessageId,
+                totalTracks: sData.totalTracks ?? prev.totalTracks,
+              }
+            : prev
+        );
+        if (!sData.isDeepScanning) {
+          await loadAdminData();
+          if (sData.lastTelegramSyncError) {
+            showToast('error', `Vault scan stopped: ${sData.lastTelegramSyncError}`);
+          } else {
+            showToast(
+              'success',
+              `Full scan done: +${sData.lastTelegramAddedCount ?? 0} new song(s). Total: ${sData.totalTracks ?? tracks.length}.`
+            );
+          }
+          return;
+        }
+      } catch {
+        break;
+      }
+    }
+  };
+
   const handleSyncTelegram = async (mode: 'recent' | 'full' = 'recent') => {
     setIsSyncing(true);
     try {
@@ -374,16 +437,31 @@ export const AdminWebPortal: React.FC<AdminWebPortalProps> = ({ onBackToApp }) =
         credentials: 'include',
         headers: getAuthHeaders(),
       });
-      if (res.ok) {
-        const data = await res.json().catch(() => ({}));
-        if (mode === 'full') {
-          showToast('info', 'Full Telegram vault scan started in background.');
-        } else {
-          showToast('success', `Synced cleanly (${data?.count ?? tracks.length} tracks in library).`);
-        }
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        showToast('error', data?.error || 'Sync failed. Please sign in again.');
         await loadAdminData();
+        return;
+      }
+      if (mode === 'full') {
+        if (!data?.success) {
+          showToast('error', data?.error || 'Could not start full vault scan.');
+          await loadAdminData();
+        } else {
+          showToast('info', data?.alreadyRunning ? 'Full scan is already running — tracking progress...' : 'Full Telegram vault scan started — tracking progress...');
+          pollScanStatusUntilDone().catch(() => {});
+        }
       } else {
-        showToast('error', 'Sync failed. Please sign in again.');
+        await loadAdminData();
+        if (data?.syncInProgress) {
+          showToast('info', 'A vault scan is already running. Please wait for it to finish.');
+        } else if (!data?.success || data?.error || data?.lastTelegramSyncError) {
+          showToast('error', data?.error || data?.lastTelegramSyncError || 'Telegram sync reported an error.');
+        } else {
+          const added = Number(data?.addedCount ?? 0);
+          const rangeNote = data?.lastTelegramScanRange ? ` (${data.lastTelegramScanRange})` : '';
+          showToast('success', `Quick Scan done: +${added} new song(s)${rangeNote}. Total: ${data?.count ?? tracks.length}.`);
+        }
       }
     } catch (e) {
       console.error('Telegram sync error:', e);
@@ -1998,40 +2076,93 @@ export const AdminWebPortal: React.FC<AdminWebPortalProps> = ({ onBackToApp }) =
                     </div>
                     <div className={`flex justify-between gap-2 p-3 rounded-xl ${subRowCls}`}>
                       <span className={mutedText}>Bot Status</span>
-                      <span className={`font-semibold ${stats?.botConnected ? (isLight ? 'text-emerald-700' : 'text-emerald-400') : (isLight ? 'text-rose-700' : 'text-rose-400')}`}>
-                        {stats?.botConnected ? 'Connected' : 'Offline'}
+                      <span
+                        className={`font-semibold ${
+                          stats?.telegramTokenStatus === 'ok'
+                            ? isLight ? 'text-emerald-700' : 'text-emerald-400'
+                            : stats?.telegramTokenStatus === 'unauthorized' || !stats?.botConnected
+                            ? isLight ? 'text-rose-700' : 'text-rose-400'
+                            : isLight ? 'text-amber-700' : 'text-amber-400'
+                        }`}
+                      >
+                        {stats?.telegramTokenStatus === 'ok'
+                          ? `Connected${stats?.telegramBotUsername ? ` (@${stats.telegramBotUsername})` : ''}`
+                          : stats?.telegramTokenStatus === 'unauthorized'
+                          ? 'Unauthorized (401)'
+                          : !stats?.botConnected
+                          ? 'Token Missing'
+                          : 'Unverified'}
                       </span>
                     </div>
                     <div className={`flex justify-between gap-2 p-3 rounded-xl ${subRowCls}`}>
-                      <span className={mutedText}>Streaming Mode</span>
-                      <span className={`font-semibold ${headingText}`}>Direct Proxy Stream</span>
+                      <span className={mutedText}>Last Scan Range</span>
+                      <span className={`font-mono font-semibold truncate max-w-[60%] ${headingText}`}>
+                        {stats?.lastTelegramScanRange || '—'}
+                      </span>
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    <button
-                      type="button"
-                      onClick={() => handleSyncTelegram('recent')}
-                      disabled={isSyncing}
-                      className={`min-h-[42px] px-3 rounded-xl text-xs font-semibold flex items-center justify-center gap-2 disabled:opacity-60 ${primaryBtnCls}`}
-                    >
-                      <RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
-                      <span>{isSyncing ? 'Syncing...' : 'Quick Scan'}</span>
-                    </button>
+                  {stats?.lastTelegramSyncError && (
+                    <div className={`p-3 rounded-xl text-[11px] flex items-start gap-2 border ${isLight ? 'bg-rose-50/80 border-rose-200 text-rose-800' : 'bg-rose-500/15 border-rose-500/30 text-rose-200'}`}>
+                      <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                      <span className="leading-snug">{stats.lastTelegramSyncError}</span>
+                    </div>
+                  )}
 
-                    <button
-                      type="button"
-                      onClick={() => handleSyncTelegram('full')}
+                  {stats?.isDeepScanning && stats?.scanProgress && stats.scanProgress.total > 0 && (
+                    <div className={`p-3 rounded-xl space-y-1.5 ${subRowCls}`}>
+                      <div className={`flex items-center justify-between text-[11px] font-semibold tabular-nums ${headingText}`}>
+                        <span>Scanning channel ({stats.scanProgress.mode === 'full' ? 'Full Vault' : 'Quick'})...</span>
+                        <span>{stats.scanProgress.scanned}/{stats.scanProgress.total} · +{stats.scanProgress.found} found</span>
+                      </div>
+                      <div className={`h-1.5 rounded-full overflow-hidden ${isLight ? 'bg-black/10' : 'bg-white/10'}`}>
+                        <div
+                          className="h-full bg-gradient-to-r from-blue-500 to-teal-400 transition-all duration-300"
+                          style={{ width: `${Math.min(100, Math.round((stats.scanProgress.scanned / stats.scanProgress.total) * 100))}%` }}
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <ProgressActionButton
+                      busy={isSyncing}
+                      disabled={Boolean(stats?.isDeepScanning)}
+                      onClick={() => handleSyncTelegram('recent')}
+                      busyLabel="Syncing..."
+                      barClassName="bg-white/25"
+                      className={`min-h-[42px] px-3 rounded-xl text-xs font-semibold flex items-center justify-center gap-2 disabled:opacity-60 ${primaryBtnCls}`}
+                      idleContent={
+                        <>
+                          <RefreshCw className="w-3.5 h-3.5" />
+                          <span>Quick Scan</span>
+                        </>
+                      }
+                    />
+
+                    <ProgressActionButton
+                      busy={Boolean(stats?.isDeepScanning)}
+                      progress={
+                        stats?.scanProgress && stats.scanProgress.total > 0
+                          ? (stats.scanProgress.scanned / stats.scanProgress.total) * 100
+                          : null
+                      }
                       disabled={isSyncing}
-                      className={`min-h-[42px] px-3 rounded-xl text-xs font-semibold flex items-center justify-center gap-2 ${ghostBtnCls}`}
-                    >
-                      <Radio className="w-3.5 h-3.5" />
-                      <span>Full Vault Scan</span>
-                    </button>
+                      onClick={() => handleSyncTelegram('full')}
+                      busyLabel="Scanning..."
+                      barClassName={isLight ? 'bg-blue-500/20' : 'bg-blue-400/25'}
+                      className={`min-h-[42px] px-3 rounded-xl text-xs font-semibold flex items-center justify-center gap-2 disabled:opacity-60 ${ghostBtnCls}`}
+                      idleContent={
+                        <>
+                          <Radio className="w-3.5 h-3.5" />
+                          <span>Full Vault Scan</span>
+                        </>
+                      }
+                    />
                   </div>
 
                   <div className={`text-[11px] flex items-center justify-between gap-2 pt-1 tabular-nums ${subtleText}`}>
-                    <span>Last sync: {stats?.lastTelegramSyncAt ? new Date(stats.lastTelegramSyncAt).toLocaleTimeString() : 'Waiting'}</span>
+                    <span>Last sync: {stats?.lastTelegramSyncAt ? new Date(stats.lastTelegramSyncAt).toLocaleTimeString() : 'Waiting'} (+{stats?.lastTelegramAddedCount ?? 0})</span>
                     <span className="truncate max-w-[55%]">Newest: {stats?.newestTrack?.title || '—'}</span>
                   </div>
                 </div>

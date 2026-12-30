@@ -499,7 +499,6 @@ class AudioEngine {
     targetEl.volume = this.isMuted ? 0 : Math.max(0.1, this.volume || 0.85);
     if (targetEl.src !== targetUrl) {
       targetEl.src = targetUrl;
-      targetEl.load();
     }
     if (startTime > 0 && !isNaN(startTime)) {
       try { targetEl.currentTime = startTime; } catch {}
@@ -670,7 +669,6 @@ class AudioEngine {
         }
         if (this.audioElement.src !== targetUrl) {
           this.audioElement.src = targetUrl;
-          this.audioElement.load();
         }
         if (startTime > 0 && !isNaN(startTime)) {
           try { this.audioElement.currentTime = startTime; } catch {}

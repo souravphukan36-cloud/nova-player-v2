@@ -205,9 +205,15 @@ class TelegramCloudService {
           const existingIds = new Set(updated.map((t: Track) => t.id));
           const newFromInitial = INITIAL_CLOUD_TRACKS.filter(t => !existingIds.has(t.id));
           this.cloudTracks = [...updated, ...newFromInitial];
-          try {
-            localStorage.setItem(STORAGE_KEY_CLOUD_TRACKS, JSON.stringify(this.cloudTracks));
-          } catch {}
+          if (this.cloudTracks.length <= 350) {
+            try {
+              localStorage.setItem(STORAGE_KEY_CLOUD_TRACKS, JSON.stringify(this.cloudTracks));
+            } catch {}
+          } else {
+            try {
+              localStorage.removeItem(STORAGE_KEY_CLOUD_TRACKS);
+            } catch {}
+          }
           return;
         }
       }
@@ -293,7 +299,7 @@ class TelegramCloudService {
   public async autoFetchTracks(): Promise<Track[]> {
     try {
       const apiBase = getApiBaseUrl();
-      const res = await fetch(`${apiBase}/api/telegram/tracks`, {
+      const res = await fetch(`${apiBase}/api/telegram/tracks?lite=1`, {
         credentials: 'include',
         headers: getAuthHeaders(),
       });
@@ -304,11 +310,16 @@ class TelegramCloudService {
       if (res.ok) {
         const data = await res.json();
         if (data.success && Array.isArray(data.tracks) && data.tracks.length > 0) {
-          const countChanged = this.cloudTracks.length !== data.tracks.length;
           this.cloudTracks = data.tracks;
-          try {
-            localStorage.setItem(STORAGE_KEY_CLOUD_TRACKS, JSON.stringify(data.tracks));
-          } catch {}
+          if (data.tracks.length <= 350) {
+            try {
+              localStorage.setItem(STORAGE_KEY_CLOUD_TRACKS, JSON.stringify(data.tracks));
+            } catch {}
+          } else {
+            try {
+              localStorage.removeItem(STORAGE_KEY_CLOUD_TRACKS);
+            } catch {}
+          }
           if (typeof window !== 'undefined') {
             window.dispatchEvent(new CustomEvent('nova-cloud-tracks-updated', { detail: data.tracks }));
           }

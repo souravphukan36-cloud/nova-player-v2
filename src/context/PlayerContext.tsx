@@ -17,12 +17,16 @@ import {
   clearAllAudioStorage, 
   saveTrackWithAudio,
   getAllDownloadedTrackIds,
-  downloadAndSaveTrackOffline
+  downloadAndSaveTrackOffline,
+  loadTracksCatalog,
+  saveTracksCatalog,
+  clearTracksCatalog
 } from '../services/storageDb';
 import { notificationService } from '../services/notificationService';
 import { telegramCloudService } from '../services/telegramCloudService';
 import { lyricsService } from '../services/lyricsService';
 import { getAuthHeaders, emitAuthExpired } from '../services/memberAuthService';
+import { getApiBaseUrl } from '../services/apiConfig';
 
 interface PlayerContextType {
   tracks: Track[];
@@ -163,7 +167,7 @@ const EQ_PRESETS_10: Record<EQPreset, number[]> = {
 };
 
 const DEFAULT_SETTINGS: SettingsState = {
-  theme: 'amoled',
+  theme: 'warm-light-glass',
   accentColor: '#10B981', // Emerald Nature Accent
   streamingQuality: 'high-res', // Spotify-grade: Data Saver (128k) vs High-Res (320k)
   crossfadeSecs: 2,
@@ -241,88 +245,164 @@ const isBannedTrack = (t: Track): boolean => {
   );
 };
 
+const isLegacyDemoTrack = (id: string) =>
+  id.startsWith('bitchord-') ||
+  id.startsWith('cloud-anuv-') ||
+  id.startsWith('cloud-local-train-') ||
+  id === 'anuv-jain-baarishein' ||
+  id === 'anuv-jain-husn' ||
+  id === 'anuv-jain-alag-aasmaan' ||
+  id === 'anuv-jain-mishri' ||
+  id === 'local-train-choo-lo' ||
+  id === 'local-train-aaoge-tum-kabhi';
+
+const isUnplayableDeadTrack = (t: Track) => {
+  const id = t.id || '';
+  const url = t.audioUrl || '';
+  return (
+    id.startsWith('tg-anuv-arz-kiya-hai') ||
+    id.startsWith('tg-local-train-') ||
+    id.startsWith('tg-garvit-') ||
+    id.startsWith('tg-pritam-') ||
+    id.startsWith('tg-keane-') ||
+    id.startsWith('tg-anuv-jo-tum-mere-ho') ||
+    id.startsWith('tg-arijit-') ||
+    id.startsWith('tg-nadaan-') ||
+    id.startsWith('tg-AgADFSE') ||
+    id.startsWith('tg-sajid-') ||
+    id.startsWith('tg-banjaare-') ||
+    id.startsWith('tg-kaavish-') ||
+    id.startsWith('tg-redbone-') ||
+    id.startsWith('tg-maan-') ||
+    id.startsWith('tg-radiohead-') ||
+    id.startsWith('tg-AgADXiE') ||
+    url.includes('CQACAgUAAyEFAATTJi5KAAME') ||
+    url.includes('CQACAgUAAyEFAATTJi5KAAMF') ||
+    url.includes('CQACAgUAAyEFAATTJi5KAAMH') ||
+    url.includes('CQACAgUAAyEFAATTJi5KAAML') ||
+    url.includes('CQACAgUAAyEFAATTJi5KAAMM') ||
+    url.includes('CQACAgUAAyEFAATTJi5KAAMN') ||
+    url.includes('CQACAgUAAyEFAATTJi5KAAMO') ||
+    url.includes('CQACAgUAAyEFAATTJi5KAAMP') ||
+    url.includes('CQACAgUAAyEFAATTJi5KAAMR') ||
+    url.includes('CQACAgUAAyEFAATTJi5KAAMS') ||
+    url.includes('CQACAgUAAyEFAATTJi5KAAMU') ||
+    url.includes('CQACAgUAAyEFAATTJi5KAAMV') ||
+    url.includes('CQACAgUAAyEFAATTJi5KAAMW') ||
+    url.includes('CQACAgUAAyEFAATTJi5KAAMX') ||
+    url.includes('CQACAgUAAyEFAATTJi5KAAMo') ||
+    url.includes('CQACAgUAAyEFAATTJi5KAAMp') ||
+    url.includes('CQACAgUAAyEFAATTJi5KAAMr')
+  );
+};
+
+const DEFAULT_TRACK_MAP = new Map(DEFAULT_TRACKS.map(dt => [dt.id, dt]));
+
+function sanitizeCatalogTracks(raw: Track[]): Track[] {
+  const filtered = raw.filter(
+    (t: Track) => t && t.id && !isBannedTrack(t) && !isLegacyDemoTrack(t.id) && !isUnplayableDeadTrack(t)
+  );
+  const updated = filtered.map((t: Track) => {
+    const fresh = DEFAULT_TRACK_MAP.get(t.id);
+    return fresh
+      ? { ...t, ...fresh, playCount: t.playCount ?? fresh.playCount, isFavorite: t.isFavorite ?? fresh.isFavorite }
+      : t;
+  });
+  const existingIds = new Set(updated.map((t: Track) => t.id));
+  const missingDefaults = DEFAULT_TRACKS.filter(dt => !existingIds.has(dt.id));
+  return missingDefaults.length > 0 ? [...missingDefaults, ...updated] : updated;
+}
+
+function tracksAreEquivalent(a: Track[], b: Track[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    const x = a[i];
+    const y = b[i];
+    if (
+      !y ||
+      x.id !== y.id ||
+      x.title !== y.title ||
+      x.artist !== y.artist ||
+      x.album !== y.album ||
+      x.genre !== y.genre ||
+      x.coverArt !== y.coverArt ||
+      x.audioUrl !== y.audioUrl
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
 export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  // Saved state from localStorage with strict exclusion of un-uploaded demo tracks
-  const [tracks, setTracks] = useState<Track[]>(() => {
-    try {
-      const saved = localStorage.getItem('nova_tracks');
-      if (saved) {
-        let parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          // 1. Purge legacy demo & unplayable dead tracks that belong to the deleted bot
-          const isLegacyDemo = (id: string) =>
-            id.startsWith('bitchord-') ||
-            id.startsWith('cloud-anuv-') ||
-            id.startsWith('cloud-local-train-') ||
-            id === 'anuv-jain-baarishein' ||
-            id === 'anuv-jain-husn' ||
-            id === 'anuv-jain-alag-aasmaan' ||
-            id === 'anuv-jain-mishri' ||
-            id === 'local-train-choo-lo' ||
-            id === 'local-train-aaoge-tum-kabhi';
+  // Fast non-blocking initial state; full 10,000+ song catalog hydrates asynchronously from IndexedDB
+  const [tracks, setTracks] = useState<Track[]>(DEFAULT_TRACKS);
+  const catalogHydratedRef = useRef(false);
+  const catalogSaveTimerRef = useRef<number | null>(null);
 
-          const isUnplayableDeadTrack = (t: Track) => {
-            const id = t.id || '';
-            const url = t.audioUrl || '';
-            return (
-              id.startsWith('tg-anuv-arz-kiya-hai') ||
-              id.startsWith('tg-local-train-') ||
-              id.startsWith('tg-garvit-') ||
-              id.startsWith('tg-pritam-') ||
-              id.startsWith('tg-keane-') ||
-              id.startsWith('tg-anuv-jo-tum-mere-ho') ||
-              id.startsWith('tg-arijit-') ||
-              id.startsWith('tg-nadaan-') ||
-              id.startsWith('tg-AgADFSE') ||
-              id.startsWith('tg-sajid-') ||
-              id.startsWith('tg-banjaare-') ||
-              id.startsWith('tg-kaavish-') ||
-              id.startsWith('tg-redbone-') ||
-              id.startsWith('tg-maan-') ||
-              id.startsWith('tg-radiohead-') ||
-              id.startsWith('tg-AgADXiE') ||
-              url.includes('CQACAgUAAyEFAATTJi5KAAME') ||
-              url.includes('CQACAgUAAyEFAATTJi5KAAMF') ||
-              url.includes('CQACAgUAAyEFAATTJi5KAAMH') ||
-              url.includes('CQACAgUAAyEFAATTJi5KAAML') ||
-              url.includes('CQACAgUAAyEFAATTJi5KAAMM') ||
-              url.includes('CQACAgUAAyEFAATTJi5KAAMN') ||
-              url.includes('CQACAgUAAyEFAATTJi5KAAMO') ||
-              url.includes('CQACAgUAAyEFAATTJi5KAAMP') ||
-              url.includes('CQACAgUAAyEFAATTJi5KAAMR') ||
-              url.includes('CQACAgUAAyEFAATTJi5KAAMS') ||
-              url.includes('CQACAgUAAyEFAATTJi5KAAMU') ||
-              url.includes('CQACAgUAAyEFAATTJi5KAAMV') ||
-              url.includes('CQACAgUAAyEFAATTJi5KAAMW') ||
-              url.includes('CQACAgUAAyEFAATTJi5KAAMX') ||
-              url.includes('CQACAgUAAyEFAATTJi5KAAMo') ||
-              url.includes('CQACAgUAAyEFAATTJi5KAAMp') ||
-              url.includes('CQACAgUAAyEFAATTJi5KAAMr')
-            );
-          };
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        let loaded = await loadTracksCatalog();
+        // One-time seamless migration from legacy localStorage catalog
+        if (!loaded || loaded.length === 0) {
+          try {
+            const legacy = localStorage.getItem('nova_tracks');
+            if (legacy) {
+              const parsed = JSON.parse(legacy);
+              if (Array.isArray(parsed) && parsed.length > 0) {
+                loaded = parsed;
+              }
+              localStorage.removeItem('nova_tracks');
+            }
+          } catch {
+            // ignore legacy parse issues
+          }
+        } else {
+          // Ensure legacy 5MB localStorage key doesn't eat quota
+          try {
+            localStorage.removeItem('nova_tracks');
+          } catch {}
+        }
 
-          parsed = parsed.filter((t: Track) => !isBannedTrack(t) && !isLegacyDemo(t.id) && !isUnplayableDeadTrack(t));
-
-          // 2. Ensure all verified real Telegram tracks have up-to-date coverArt, audioUrl, and metadata
-          const defaultMap = new Map(DEFAULT_TRACKS.map(dt => [dt.id, dt]));
-          const updated = parsed.map((t: Track) => {
-            const fresh = defaultMap.get(t.id);
-            return fresh ? { ...t, ...fresh, playCount: t.playCount ?? fresh.playCount, isFavorite: t.isFavorite ?? fresh.isFavorite } : t;
-          });
-          const existingIds = new Set(updated.map((t: Track) => t.id));
-          const missingDefaults = DEFAULT_TRACKS.filter(dt => !existingIds.has(dt.id));
-          const combined = missingDefaults.length > 0 ? [...missingDefaults, ...updated] : updated;
-          if (combined.length > 0) {
-            localStorage.setItem('nova_tracks', JSON.stringify(combined));
-            return combined;
+        if (!cancelled && loaded && loaded.length > 0) {
+          const sanitized = sanitizeCatalogTracks(loaded);
+          if (sanitized.length > 0) {
+            setTracks(prev => {
+              // Preserve any fresher cloud tracks that arrived before IndexedDB finished
+              const prevMap = new Map(prev.map(t => [t.id, t]));
+              const mergedMap = new Map<string, Track>();
+              for (const t of sanitized) {
+                mergedMap.set(t.id, t);
+              }
+              for (const [id, pt] of prevMap.entries()) {
+                const existing = mergedMap.get(id);
+                if (!existing) {
+                  mergedMap.set(id, pt);
+                } else {
+                  mergedMap.set(id, {
+                    ...existing,
+                    ...pt,
+                    lyrics: pt.lyrics && pt.lyrics.length > 0 ? pt.lyrics : existing.lyrics,
+                    isFavorite: existing.isFavorite ?? pt.isFavorite,
+                    playCount: Math.max(existing.playCount || 0, pt.playCount || 0),
+                  });
+                }
+              }
+              return Array.from(mergedMap.values());
+            });
+            saveTracksCatalog(sanitized).catch(() => {});
           }
         }
+      } finally {
+        catalogHydratedRef.current = true;
       }
-    } catch {
-      // fallback
-    }
-    return DEFAULT_TRACKS;
-  });
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const [playlists, setPlaylists] = useState<Playlist[]>(() => {
     try {
@@ -536,7 +616,8 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   useEffect(() => {
     const syncFromCloud = async () => {
       try {
-        const res = await fetch('/api/tracks', {
+        const apiBase = getApiBaseUrl();
+        const res = await fetch(`${apiBase}/api/tracks?lite=1`, {
           credentials: 'include',
           headers: getAuthHeaders(),
         });
@@ -549,17 +630,22 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           if (data && Array.isArray(data.tracks) && data.tracks.length > 0) {
             setTracks(prev => {
               const serverTracks: Track[] = data.tracks;
+              const prevById = new Map(prev.map(p => [p.id, p]));
               const serverIds = new Set(serverTracks.map(t => t.id));
               const localOnly = prev.filter(p => !serverIds.has(p.id) && (p.file || p.isDownloaded));
               const updatedServer = serverTracks.map(st => {
-                const local = prev.find(p => p.id === st.id);
-                return local ? { ...st, isFavorite: local.isFavorite, playCount: Math.max(st.playCount || 0, local.playCount || 0) } : st;
+                const local = prevById.get(st.id);
+                if (!local) return st;
+                return {
+                  ...st,
+                  isFavorite: local.isFavorite,
+                  playCount: Math.max(st.playCount || 0, local.playCount || 0),
+                  isDownloaded: local.isDownloaded || st.isDownloaded,
+                  lyrics: st.lyrics && st.lyrics.length > 0 ? st.lyrics : local.lyrics,
+                };
               });
               const merged = [...updatedServer, ...localOnly];
-              try {
-                localStorage.setItem('nova_tracks', JSON.stringify(merged.map(({ file, ...rest }) => rest)));
-              } catch {}
-              return merged;
+              return tracksAreEquivalent(merged, prev) ? prev : merged;
             });
           }
         }
@@ -568,32 +654,69 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
     syncFromCloud();
 
+    const handleVisibility = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+        syncFromCloud();
+      }
+    };
+    const handleOnline = () => {
+      syncFromCloud();
+    };
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', handleVisibility);
+    }
+    window.addEventListener('online', handleOnline);
+
     const handleCloudUpdate = (e: CustomEvent<Track[]>) => {
-      if (e.detail && Array.isArray(e.detail)) {
+      if (e.detail && Array.isArray(e.detail) && e.detail.length > 0) {
+        const incoming = e.detail;
+        const incomingById = new Map(incoming.map(t => [t.id, t]));
         setTracks(prev => {
-          const newTracks = e.detail.filter(t => !prev.some(p => p.id === t.id));
+          const prevIds = new Set(prev.map(p => p.id));
+          const newTracks = incoming.filter(t => !prevIds.has(t.id));
           const updatedExisting = prev.map(p => {
-            const match = e.detail.find(t => t.id === p.id);
-            return match ? { ...p, ...match } : p;
+            const match = incomingById.get(p.id);
+            if (!match) return p;
+            return {
+              ...p,
+              ...match,
+              isFavorite: p.isFavorite,
+              playCount: Math.max(p.playCount || 0, match.playCount || 0),
+              isDownloaded: p.isDownloaded || match.isDownloaded,
+              lyrics: match.lyrics && match.lyrics.length > 0 ? match.lyrics : p.lyrics,
+            };
           });
           const merged = [...newTracks, ...updatedExisting];
-          try {
-            localStorage.setItem('nova_tracks', JSON.stringify(merged.map(({ file, ...rest }) => rest)));
-          } catch {}
-          return merged;
+          return tracksAreEquivalent(merged, prev) ? prev : merged;
         });
 
-        // Also add new track to queue so user can immediately play it
+        // Also add new tracks to queue using O(1) Set lookup
         setQueue(prevQueue => {
-          const newToAdd = e.detail.filter(t => !prevQueue.some(q => q.id === t.id));
-          return [...newToAdd, ...prevQueue];
+          const queueIds = new Set(prevQueue.map(q => q.id));
+          const newToAdd = incoming.filter(t => !queueIds.has(t.id));
+          return newToAdd.length > 0 ? [...newToAdd, ...prevQueue] : prevQueue;
         });
 
-        // Also update currently playing track if it was edited
+        // Also update currently playing track if it was edited or enriched
         setCurrentTrack(curr => {
-          if (!curr) return e.detail[0] || null;
-          const match = e.detail.find(t => t.id === curr.id);
-          return match ? { ...curr, ...match } : curr;
+          if (!curr) return incoming[0] || null;
+          const match = incomingById.get(curr.id);
+          if (!match) return curr;
+          if (
+            curr.title === match.title &&
+            curr.artist === match.artist &&
+            curr.album === match.album &&
+            curr.coverArt === match.coverArt &&
+            curr.genre === match.genre &&
+            curr.audioUrl === match.audioUrl
+          ) {
+            return curr;
+          }
+          return {
+            ...curr,
+            ...match,
+            lyrics: match.lyrics && match.lyrics.length > 0 ? match.lyrics : curr.lyrics,
+          };
         });
       }
     };
@@ -601,6 +724,10 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     window.addEventListener('nova-cloud-tracks-updated' as any, handleCloudUpdate);
     return () => {
       window.removeEventListener('nova-cloud-tracks-updated' as any, handleCloudUpdate);
+      window.removeEventListener('online', handleOnline);
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', handleVisibility);
+      }
     };
   }, []);
 
@@ -700,23 +827,27 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         const cloudTracks = await telegramCloudService.autoFetchTracks();
         if (cloudTracks && cloudTracks.length > 0) {
           setTracks(prev => {
-            // Keep any locally imported files
+            const prevById = new Map(prev.map(p => [p.id, p]));
             const localTracks = prev.filter(t => t.file || !t.id.startsWith('tg-'));
             const cloudIds = new Set(cloudTracks.map(c => c.id));
             const filteredLocal = localTracks.filter(l => !cloudIds.has(l.id));
-            const merged = [...cloudTracks, ...filteredLocal];
+            const enrichedCloud = cloudTracks.map(ct => {
+              const local = prevById.get(ct.id);
+              if (!local) return ct;
+              return {
+                ...ct,
+                isFavorite: local.isFavorite,
+                playCount: Math.max(ct.playCount || 0, local.playCount || 0),
+                isDownloaded: local.isDownloaded || ct.isDownloaded,
+                lyrics: ct.lyrics && ct.lyrics.length > 0 ? ct.lyrics : local.lyrics,
+              };
+            });
+            const merged = [...enrichedCloud, ...filteredLocal];
 
-            // Only update state if tracks actually changed to prevent 20-second render blocking
-            if (
-              merged.length === prev.length &&
-              merged.every((t, idx) => t.id === prev[idx]?.id && t.title === prev[idx]?.title && t.audioUrl === prev[idx]?.audioUrl)
-            ) {
+            // Only update state when IDs or metadata/artwork actually changed
+            if (tracksAreEquivalent(merged, prev)) {
               return prev;
             }
-
-            try {
-              localStorage.setItem('nova_tracks', JSON.stringify(merged.map(({ file, ...rest }) => rest)));
-            } catch {}
             return merged;
           });
 
@@ -753,52 +884,32 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     window.addEventListener('focus', handleFocusOrVisible);
     document.addEventListener('visibilitychange', handleFocusOrVisible);
 
-    // Listen to real-time custom event when background polling detects new uploaded tracks
-    const handleTracksUpdated = (e: any) => {
-      const updatedList = e.detail as Track[];
-      if (Array.isArray(updatedList) && updatedList.length > 0) {
-        setTracks(prev => {
-          const localTracks = prev.filter(t => t.file || !t.id.startsWith('tg-'));
-          const cloudIds = new Set(updatedList.map(c => c.id));
-          const filteredLocal = localTracks.filter(l => !cloudIds.has(l.id));
-          const merged = [...updatedList, ...filteredLocal];
-          if (
-            merged.length === prev.length &&
-            merged.every((t, idx) => t.id === prev[idx]?.id && t.title === prev[idx]?.title)
-          ) {
-            return prev;
-          }
-          return merged;
-        });
-        setQueue(prev => {
-          const queueIds = new Set(prev.map(t => t.id));
-          const toAdd = updatedList.filter(c => !queueIds.has(c.id));
-          return toAdd.length > 0 ? [...prev, ...toAdd] : prev;
-        });
-      }
-    };
-    window.addEventListener('nova-cloud-tracks-updated', handleTracksUpdated);
-
     // Periodic gentle background check every 45 seconds (focus/visibility triggers immediately)
     const interval = setInterval(syncTelegramCloud, 45000);
 
     return () => {
       window.removeEventListener('focus', handleFocusOrVisible);
       document.removeEventListener('visibilitychange', handleFocusOrVisible);
-      window.removeEventListener('nova-cloud-tracks-updated', handleTracksUpdated);
       clearInterval(interval);
     };
   }, []);
 
-  // Persist tracks
+  // Persist full catalog asynchronously to IndexedDB (supports 10,000+ songs without 5MB localStorage limits)
   useEffect(() => {
-    try {
-      // Don't persist file references (non-serializable)
-      const serializableTracks = tracks.map(({ file, ...rest }) => rest);
-      localStorage.setItem('nova_tracks', JSON.stringify(serializableTracks));
-    } catch {
-      // ignore quota
+    if (!catalogHydratedRef.current) return;
+    if (catalogSaveTimerRef.current !== null) {
+      window.clearTimeout(catalogSaveTimerRef.current);
     }
+    catalogSaveTimerRef.current = window.setTimeout(() => {
+      catalogSaveTimerRef.current = null;
+      saveTracksCatalog(tracks).catch(() => {});
+    }, 600);
+    return () => {
+      if (catalogSaveTimerRef.current !== null) {
+        window.clearTimeout(catalogSaveTimerRef.current);
+        catalogSaveTimerRef.current = null;
+      }
+    };
   }, [tracks]);
 
   // Persist playlists
@@ -1607,6 +1718,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     setPlaylists(INITIAL_PLAYLISTS);
     localStorage.removeItem('nova_tracks');
     localStorage.removeItem('nova_playlists');
+    clearTracksCatalog();
     clearAllAudioStorage();
   };
 

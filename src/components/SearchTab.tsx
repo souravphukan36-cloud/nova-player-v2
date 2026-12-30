@@ -1,31 +1,36 @@
-import React, { useState } from 'react';
-import { 
-  Search as SearchIcon, 
-  X, 
-  Music, 
-  Heart, 
-  Play, 
-  Download, 
-  CheckCircle2, 
-  Sparkles, 
-  Loader2, 
-  CloudRain, 
-  Sun, 
-  Flame, 
-  Headphones, 
-  Music2, 
-  Compass
+import React, { useState, useMemo, useEffect } from 'react';
+import {
+  Search as SearchIcon,
+  X,
+  Music,
+  Heart,
+  Play,
+  CheckCircle2,
+  Sparkles,
+  CloudRain,
+  Sun,
+  Flame,
+  Headphones,
+  Music2,
+  Compass,
+  ChevronRight,
+  Pause,
+  AudioLines,
+  ArrowUpRight,
 } from 'lucide-react';
 import { usePlayer } from '../context/PlayerContext';
 import { isCoverArtImage, DEFAULT_FALLBACK_ART, getResolvedCoverArt } from '../utils/dynamicColor';
+import { getGlassTokens, isLightTheme } from '../utils/glassTheme';
+import { LiquidHeart } from './MotionPrimitives';
 
 interface MoodCategory {
   id: string;
   name: string;
   subtitle: string;
-  badge: string;
-  gradient: string;
-  accent: string;
+  accentLight: string;
+  accentDark: string;
+  tintLight: string;
+  tintDark: string;
   icon: 'heart' | 'cloud-rain' | 'sun' | 'flame' | 'headphones' | 'music2' | 'sparkles' | 'compass';
   keywords: string[];
 }
@@ -35,95 +40,110 @@ const MOOD_CATEGORIES: MoodCategory[] = [
     id: 'romantic',
     name: 'Romantic',
     subtitle: 'Heartfelt melodies & tender strings',
-    badge: 'LOVE & DIL',
-    gradient: 'from-pink-950/70 via-rose-900/40 to-neutral-900',
-    accent: '#f43f5e',
+    accentLight: '#be123c',
+    accentDark: '#fb7185',
+    tintLight: 'from-rose-500/12 via-white/75 to-white/60 border-rose-500/20',
+    tintDark: 'from-rose-500/18 via-white/[0.07] to-white/[0.04] border-rose-400/22',
     icon: 'heart',
-    keywords: ['raabta', 'dil jhoom', 'kaise hua', 'arz kiya hai', 'jo tum mere ho', 'surili', 'romantic', 'love', 'romance']
+    keywords: ['raabta', 'dil jhoom', 'kaise hua', 'arz kiya hai', 'jo tum mere ho', 'surili', 'romantic', 'love', 'romance'],
   },
   {
     id: 'sad',
-    name: 'Sad & Melancholy',
-    subtitle: 'Emotional acoustic & cathartic release',
-    badge: 'HEARTBREAK',
-    gradient: 'from-slate-900 via-blue-950/60 to-neutral-900',
-    accent: '#60a5fa',
+    name: 'Melancholy',
+    subtitle: 'Late-night vocals & reflective songs',
+    accentLight: '#1d4ed8',
+    accentDark: '#60a5fa',
+    tintLight: 'from-blue-500/12 via-white/75 to-white/60 border-blue-500/20',
+    tintDark: 'from-blue-500/18 via-white/[0.07] to-white/[0.04] border-blue-400/22',
     icon: 'cloud-rain',
-    keywords: ['choo lo', 'faasle', 'the last letter', 'bairan', 'muntazir', 'sad', 'melancholy', 'pain']
+    keywords: ['choo lo', 'faasle', 'the last letter', 'bairan', 'muntazir', 'sad', 'melancholy', 'pain'],
   },
   {
     id: 'rainy',
     name: 'Rainy Day',
-    subtitle: 'Gentle drizzle, warm tea & calm thoughts',
-    badge: 'MONSOON VIBES',
-    gradient: 'from-teal-950/70 via-cyan-950/50 to-neutral-900',
-    accent: '#2dd4bf',
+    subtitle: 'Warm acoustic calm for quiet afternoons',
+    accentLight: '#0f766e',
+    accentDark: '#2dd4bf',
+    tintLight: 'from-teal-500/12 via-white/75 to-white/60 border-teal-500/20',
+    tintDark: 'from-teal-500/18 via-white/[0.07] to-white/[0.04] border-teal-400/22',
     icon: 'cloud-rain',
-    keywords: ['rain', 'monsoon', 'choo lo', 'lo-fi', 'ambient', 'acoustic', 'cozy', 'tea']
+    keywords: ['rain', 'monsoon', 'choo lo', 'lo-fi', 'ambient', 'acoustic', 'cozy', 'tea'],
   },
   {
     id: 'sunny',
-    name: 'Sunny Day',
-    subtitle: 'Bright golden rays & uplifting energy',
-    badge: 'FEEL GOOD',
-    gradient: 'from-amber-950/70 via-orange-950/40 to-neutral-900',
-    accent: '#fbbf24',
+    name: 'Feel Good',
+    subtitle: 'Bright grooves & uplifting energy',
+    accentLight: '#b45309',
+    accentDark: '#fbbf24',
+    tintLight: 'from-amber-500/14 via-white/75 to-white/60 border-amber-500/22',
+    tintDark: 'from-amber-500/18 via-white/[0.07] to-white/[0.04] border-amber-400/22',
     icon: 'sun',
-    keywords: ['come and get your love', 'nadaan parinde', 'sun', 'happy', 'bright', 'upbeat', 'energy', 'retro']
+    keywords: ['come and get your love', 'nadaan parinde', 'sun', 'happy', 'bright', 'upbeat', 'energy', 'retro'],
   },
   {
     id: 'party',
-    name: 'Party & Club',
-    subtitle: 'Punchy 8D bass & driving weekend tempo',
-    badge: 'HIGH ENERGY',
-    gradient: 'from-purple-950/70 via-fuchsia-950/50 to-neutral-900',
-    accent: '#d946ef',
+    name: 'High Energy',
+    subtitle: 'Punchy bass & weekend momentum',
+    accentLight: '#6d28d9',
+    accentDark: '#a78bfa',
+    tintLight: 'from-violet-500/12 via-white/75 to-white/60 border-violet-500/20',
+    tintDark: 'from-violet-500/18 via-white/[0.07] to-white/[0.04] border-violet-400/22',
     icon: 'flame',
-    keywords: ['black star', 'cyber bass', 'party', 'rock', 'dance', 'electronic', 'club', 'bass']
+    keywords: ['black star', 'cyber bass', 'party', 'rock', 'dance', 'electronic', 'club', 'bass'],
   },
   {
     id: 'lofi',
     name: 'Lo-Fi & Chill',
-    subtitle: 'Mellow tape warbles & late-night study',
-    badge: 'COZY STUDY',
-    gradient: 'from-indigo-950/70 via-violet-950/50 to-neutral-900',
-    accent: '#a78bfa',
+    subtitle: 'Gentle focus & midnight study vibes',
+    accentLight: '#4338ca',
+    accentDark: '#818cf8',
+    tintLight: 'from-indigo-500/12 via-white/75 to-white/60 border-indigo-500/20',
+    tintDark: 'from-indigo-500/18 via-white/[0.07] to-white/[0.04] border-indigo-400/22',
     icon: 'headphones',
-    keywords: ['the last letter', 'lo-fi', 'ambient', 'chill', 'study', 'relax', 'midnight']
+    keywords: ['the last letter', 'lo-fi', 'ambient', 'chill', 'study', 'relax', 'midnight'],
   },
   {
     id: 'acoustic',
-    name: 'Acoustic & Soul',
-    subtitle: 'Raw vocals & warm fingerpicked guitars',
-    badge: 'UNPLUGGED',
-    gradient: 'from-yellow-950/60 via-stone-900 to-neutral-900',
-    accent: '#eab308',
+    name: 'Acoustic',
+    subtitle: 'Unplugged guitars & intimate vocals',
+    accentLight: '#15803d',
+    accentDark: '#4ade80',
+    tintLight: 'from-emerald-500/12 via-white/75 to-white/60 border-emerald-500/20',
+    tintDark: 'from-emerald-500/18 via-white/[0.07] to-white/[0.04] border-emerald-400/22',
     icon: 'music2',
-    keywords: ['arz kiya hai', 'aaoge tum kabhi', 'somewhere only we know', 'acoustic', 'unplugged', 'guitar', 'indie']
+    keywords: ['arz kiya hai', 'aaoge tum kabhi', 'somewhere only we know', 'acoustic', 'unplugged', 'guitar', 'indie'],
   },
   {
     id: 'retro',
-    name: 'Retro & 90s Classics',
-    subtitle: 'Timeless melodies from Kishore, Rafi & 90s golden era',
-    badge: 'CLASSIC NOSTALGIA',
-    gradient: 'from-amber-950/80 via-yellow-950/40 to-neutral-900',
-    accent: '#f59e0b',
+    name: '90s Classics',
+    subtitle: 'Timeless evergreens & golden hits',
+    accentLight: '#c2410c',
+    accentDark: '#fb923c',
+    tintLight: 'from-orange-500/12 via-white/75 to-white/60 border-orange-500/20',
+    tintDark: 'from-orange-500/18 via-white/[0.07] to-white/[0.04] border-orange-400/22',
     icon: 'compass',
-    keywords: ['pal pal', 'kishore', 'rafi', 'mukesh', 'lata', 'retro', 'classic', '90s', 'golden', 'purane']
+    keywords: ['pal pal', 'kishore', 'rafi', 'mukesh', 'lata', 'retro', 'classic', '90s', 'golden', 'purane'],
   },
   {
     id: 'sufi',
-    name: 'Bhakti & Spiritual',
-    subtitle: 'Soul-elevating bhajans, aarti & mystic sufi',
-    badge: 'DEVOTIONAL',
-    gradient: 'from-orange-950/70 via-amber-900/40 to-neutral-900',
-    accent: '#fb923c',
+    name: 'Soul & Sufi',
+    subtitle: 'Devotional calm & spiritual depth',
+    accentLight: '#a16207',
+    accentDark: '#facc15',
+    tintLight: 'from-yellow-500/12 via-white/75 to-white/60 border-yellow-600/20',
+    tintDark: 'from-yellow-500/16 via-white/[0.07] to-white/[0.04] border-yellow-400/22',
     icon: 'sparkles',
-    keywords: ['bhajan', 'aarti', 'hanuman', 'shiva', 'krishna', 'ram', 'sufi', 'spiritual', 'mystic', 'qawwali', 'devotional']
-  }
+    keywords: ['bhajan', 'aarti', 'hanuman', 'shiva', 'krishna', 'ram', 'sufi', 'spiritual', 'mystic', 'qawwali', 'devotional'],
+  },
 ];
 
-export const SearchTab: React.FC = () => {
+type QuickFilter = 'all' | 'offline' | 'favorites' | 'lossless' | 'indie';
+
+interface SearchTabProps {
+  onOpenArtistProfile?: (artistName: string) => void;
+}
+
+export const SearchTab: React.FC<SearchTabProps> = ({ onOpenArtistProfile }) => {
   const {
     tracks,
     currentTrack,
@@ -132,23 +152,33 @@ export const SearchTab: React.FC = () => {
     toggleFavorite,
     settings,
     downloadedTrackIds,
-    downloadTrack,
-    deleteDownloadedTrack,
-    isDownloading,
   } = usePlayer();
 
   const [query, setQuery] = useState('');
   const [activeMood, setActiveMood] = useState<MoodCategory | null>(null);
-  const [offlineOnlyFilter, setOfflineOnlyFilter] = useState(false);
+  const [quickFilter, setQuickFilter] = useState<QuickFilter>('all');
+  const [searchFocused, setSearchFocused] = useState(false);
+  const [visibleCount, setVisibleCount] = useState(60);
 
-  const quickChips = [
-    'Offline Ready',
-    'Favourites',
-    'Indie Rock',
-    'Sourav Phukan',
-    'Lossless FLAC',
-    'High Bass',
-    'Lo-Fi Melodies',
+  useEffect(() => {
+    setVisibleCount(60);
+  }, [query, activeMood, quickFilter]);
+
+  const isLight = isLightTheme(settings.theme);
+  const glass = getGlassTokens(settings.theme);
+
+  const hairline = isLight ? 'border-slate-900/[0.07]' : 'border-white/[0.08]';
+  const rowHover = isLight ? 'hover:bg-slate-900/[0.04]' : 'hover:bg-white/[0.06]';
+  const activeAccentText = glass.isGlass
+    ? isLight ? 'text-blue-700' : 'text-blue-300'
+    : isLight ? 'text-emerald-700' : 'text-emerald-400';
+
+  const quickFilters: { id: QuickFilter; label: string }[] = [
+    { id: 'all', label: 'All' },
+    { id: 'offline', label: 'Offline' },
+    { id: 'favorites', label: 'Favorites' },
+    { id: 'lossless', label: 'Lossless' },
+    { id: 'indie', label: 'Indie' },
   ];
 
   const handleSelectMood = (mood: MoodCategory) => {
@@ -164,52 +194,92 @@ export const SearchTab: React.FC = () => {
   const handleClearSearch = () => {
     setQuery('');
     setActiveMood(null);
+    setQuickFilter('all');
   };
 
-  const filteredTracks = tracks.filter((track) => {
-    const isOffline = downloadedTrackIds.has(track.id) || track.isDownloaded;
-    if (offlineOnlyFilter && !isOffline) return false;
+  const hasActiveSearch = Boolean(query.trim() || activeMood || quickFilter !== 'all');
 
-    // Mood-specific keyword filtering
-    if (activeMood && (!query.trim() || query.trim() === activeMood.name)) {
-      const titleLower = track.title.toLowerCase();
-      const artistLower = track.artist.toLowerCase();
-      const albumLower = track.album.toLowerCase();
-      const genreLower = (track.genre || '').toLowerCase();
-      
-      const matchesMood = activeMood.keywords.some((keyword) => 
-        titleLower.includes(keyword) || 
-        artistLower.includes(keyword) || 
-        albumLower.includes(keyword) || 
-        genreLower.includes(keyword)
+  const filteredTracks = useMemo(() => {
+    const trimmed = query.trim();
+    const q = trimmed.toLowerCase();
+
+    return tracks.filter((track) => {
+      const isOffline = downloadedTrackIds.has(track.id) || Boolean(track.isDownloaded);
+
+      if (quickFilter === 'offline' && !isOffline) return false;
+      if (quickFilter === 'favorites' && !track.isFavorite) return false;
+      if (quickFilter === 'lossless') {
+        const fmt = (track.format || '').toLowerCase();
+        if (fmt !== 'flac' && fmt !== 'wav' && fmt !== 'alac') return false;
+      }
+      if (quickFilter === 'indie') {
+        const hay = `${track.genre || ''} ${track.album || ''} ${track.artist || ''}`.toLowerCase();
+        if (!hay.includes('indie') && !hay.includes('acoustic') && !hay.includes('lo-fi')) return false;
+      }
+
+      if (activeMood && (!trimmed || trimmed === activeMood.name)) {
+        const hay = `${track.title} ${track.artist} ${track.album} ${track.genre || ''}`.toLowerCase();
+        return activeMood.keywords.some((keyword) => hay.includes(keyword));
+      }
+
+      if (!trimmed) {
+        return quickFilter !== 'all';
+      }
+
+      if (q === 'offline ready' || q === 'offline' || q === 'downloaded') return isOffline;
+      if (q === 'favourites' || q === 'favorites' || q === 'favorite') return Boolean(track.isFavorite);
+
+      return (
+        track.title.toLowerCase().includes(q) ||
+        track.artist.toLowerCase().includes(q) ||
+        track.album.toLowerCase().includes(q) ||
+        (track.genre || '').toLowerCase().includes(q) ||
+        (track.format || '').toLowerCase().includes(q) ||
+        (track.folder || '').toLowerCase().includes(q)
       );
+    });
+  }, [tracks, downloadedTrackIds, quickFilter, activeMood, query]);
 
-      if (matchesMood) return true;
-      // Fallback: If not enough matching, match genre
-      return false;
+  // Single-pass mood counts so every mood card shows real library data
+  const moodCounts = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const m of MOOD_CATEGORIES) counts[m.id] = 0;
+    for (const t of tracks) {
+      const hay = `${t.title} ${t.artist} ${t.album} ${t.genre || ''}`.toLowerCase();
+      for (const m of MOOD_CATEGORIES) {
+        if (m.keywords.some((kw) => hay.includes(kw))) {
+          counts[m.id]++;
+        }
+      }
     }
+    return counts;
+  }, [tracks]);
 
-    if (!query.trim()) {
-      return offlineOnlyFilter ? isOffline : false;
+  // Top artists extracted dynamically from catalog
+  const topArtists = useMemo(() => {
+    const map = new Map<string, { name: string; count: number; coverArt: string }>();
+    for (const t of tracks) {
+      const name = t.artist || 'Indie Artist';
+      const existing = map.get(name);
+      if (existing) {
+        existing.count++;
+        if (!isCoverArtImage(existing.coverArt) && isCoverArtImage(t.coverArt)) {
+          existing.coverArt = t.coverArt;
+        }
+      } else {
+        map.set(name, { name, count: 1, coverArt: t.coverArt || '' });
+      }
     }
+    return Array.from(map.values())
+      .sort((a, b) => b.count - a.count)
+      .slice(0, 8);
+  }, [tracks]);
 
-    const q = query.toLowerCase().trim();
-    if (q === 'offline ready' || q === 'offline' || q === 'downloaded') {
-      return isOffline;
-    }
-    if (q === 'favourites' || q === 'favorite') {
-      return track.isFavorite;
-    }
-
-    return (
-      track.title.toLowerCase().includes(q) ||
-      track.artist.toLowerCase().includes(q) ||
-      track.album.toLowerCase().includes(q) ||
-      track.genre.toLowerCase().includes(q) ||
-      track.format.toLowerCase().includes(q) ||
-      track.folder.toLowerCase().includes(q)
-    );
-  });
+  const unheardTracks = useMemo(() => {
+    return [...tracks]
+      .sort((a, b) => (a.playCount || 0) - (b.playCount || 0))
+      .slice(0, 12);
+  }, [tracks]);
 
   const formatTime = (secs: number) => {
     const m = Math.floor(secs / 60);
@@ -218,151 +288,219 @@ export const SearchTab: React.FC = () => {
   };
 
   const topMatch = filteredTracks.length > 0 ? filteredTracks[0] : null;
+  const remainingTracks = topMatch ? filteredTracks.slice(1) : filteredTracks;
+  const visibleRemaining = remainingTracks.slice(0, visibleCount);
 
   const renderMoodIcon = (iconName: MoodCategory['icon'], color: string) => {
-    const className = "w-5 h-5";
+    const cls = 'w-[18px] h-[18px]';
     switch (iconName) {
-      case 'heart': return <Heart className={className} style={{ color }} />;
-      case 'cloud-rain': return <CloudRain className={className} style={{ color }} />;
-      case 'sun': return <Sun className={className} style={{ color }} />;
-      case 'flame': return <Flame className={className} style={{ color }} />;
-      case 'headphones': return <Headphones className={className} style={{ color }} />;
-      case 'music2': return <Music2 className={className} style={{ color }} />;
-      case 'sparkles': return <Sparkles className={className} style={{ color }} />;
-      default: return <Compass className={className} style={{ color }} />;
+      case 'heart': return <Heart className={cls} style={{ color }} />;
+      case 'cloud-rain': return <CloudRain className={cls} style={{ color }} />;
+      case 'sun': return <Sun className={cls} style={{ color }} />;
+      case 'flame': return <Flame className={cls} style={{ color }} />;
+      case 'headphones': return <Headphones className={cls} style={{ color }} />;
+      case 'music2': return <Music2 className={cls} style={{ color }} />;
+      case 'sparkles': return <Sparkles className={cls} style={{ color }} />;
+      default: return <Compass className={cls} style={{ color }} />;
     }
   };
 
   return (
-    <div className="space-y-4 pb-52 px-4 sm:px-5 select-none animate-in fade-in duration-200">
-      {/* Search Input Bar (Samsung One UI Search Bar) */}
-      <div className="relative flex items-center">
-        <SearchIcon className="absolute left-4 w-4 h-4 text-white/40" />
-        <input
-          id="search-input"
-          type="text"
-          maxLength={120}
-          value={query}
-          onChange={(e) => {
-            setQuery(e.target.value.slice(0, 120));
-            if (activeMood && e.target.value !== activeMood.name) {
-              setActiveMood(null);
-            }
-          }}
-          placeholder="Search songs, artists, albums, moods, genres..."
-          className="w-full pl-11 pr-10 py-3.5 rounded-2xl bg-white/10 border border-white/10 text-white placeholder:text-white/40 text-sm focus:outline-none focus:border-white/30 transition-all"
-        />
-        {query && (
+    <div className="space-y-6 pb-52 px-4 sm:px-6 select-none nova-handoff">
+      {/* Page Header */}
+      <div className="pt-1 flex items-end justify-between gap-4">
+        <div className="min-w-0">
+          <h2 className={`text-2xl sm:text-3xl font-extrabold tracking-tight leading-none ${glass.heading}`}>
+            Search
+          </h2>
+          <p className={`text-xs sm:text-[13px] mt-1.5 tabular-nums ${glass.muted}`}>
+            {tracks.length.toLocaleString()} songs · {topArtists.length > 0 ? `${topArtists.length}+ artists` : 'Ready to browse'} · instant filter
+          </p>
+        </div>
+        {hasActiveSearch && (
           <button
             onClick={handleClearSearch}
-            className="absolute right-3.5 p-1 rounded-full text-white/50 hover:text-white"
+            className={`px-3.5 py-2 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 transition-colors active:scale-95 ${glass.chip}`}
           >
-            <X className="w-4 h-4" />
+            Reset
           </button>
         )}
       </div>
 
-      {/* Quick Search Chips */}
-      <div>
-        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1">
-          {quickChips.map((chip) => {
-            const isCurrent = query.toLowerCase() === chip.toLowerCase();
+      {/* Unified Search Shell + Scope Filters */}
+      <div className="space-y-3">
+        <div
+          className={`nova-search-shell relative flex items-center w-full ${
+            searchFocused || query.trim() ? 'scale-[1.005]' : ''
+          }`}
+        >
+          <SearchIcon
+            className={`absolute left-4 w-[18px] h-[18px] pointer-events-none transition-colors ${
+              searchFocused
+                ? isLight ? 'text-blue-600' : 'text-blue-400'
+                : glass.subtle
+            }`}
+          />
+          <input
+            id="search-input"
+            type="text"
+            maxLength={120}
+            value={query}
+            onFocus={() => setSearchFocused(true)}
+            onBlur={() => setSearchFocused(false)}
+            onChange={(e) => {
+              setQuery(e.target.value.slice(0, 120));
+              if (activeMood && e.target.value !== activeMood.name) {
+                setActiveMood(null);
+              }
+            }}
+            placeholder="Search songs, artists, albums, or formats..."
+            className={`w-full min-h-[50px] pl-12 pr-12 py-3 text-sm font-medium rounded-2xl focus:outline-none transition-all duration-200 ${
+              searchFocused
+                ? isLight
+                  ? 'shadow-[0_14px_32px_rgba(37,99,235,0.16)]'
+                  : 'shadow-[0_16px_38px_rgba(0,0,0,0.45)]'
+                : 'shadow-sm'
+            } ${glass.input}`}
+          />
+          {query && (
+            <button
+              onClick={() => {
+                setQuery('');
+                setActiveMood(null);
+              }}
+              aria-label="Clear search"
+              className={`absolute right-2.5 min-w-[36px] min-h-[36px] flex items-center justify-center rounded-xl transition-colors active:scale-90 ${glass.muted} ${rowHover}`}
+            >
+              <X className="w-4 h-4" />
+            </button>
+          )}
+        </div>
+
+        {/* Clean Interactive Filter Strip */}
+        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+          {quickFilters.map((chip) => {
+            const isActive = quickFilter === chip.id;
             return (
               <button
-                key={chip}
-                onClick={() => {
-                  setActiveMood(null);
-                  setQuery(chip);
-                }}
-                className={`px-3 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition-colors ${
-                  isCurrent
-                    ? 'text-black font-bold'
-                    : 'bg-white/5 hover:bg-white/15 text-white/70 hover:text-white'
+                key={chip.id}
+                onClick={() => setQuickFilter(chip.id)}
+                className={`px-3.5 min-h-[36px] rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 transition-all active:scale-95 ${
+                  isActive
+                    ? glass.chipActive
+                    : glass.chip
                 }`}
-                style={{ backgroundColor: isCurrent ? settings.accentColor : undefined }}
+                style={isActive && !glass.isGlass ? { backgroundColor: settings.accentColor } : undefined}
               >
-                {chip}
+                {chip.label}
               </button>
             );
           })}
         </div>
       </div>
 
-      {/* Active Mood Pill Banner */}
+      {/* Active Mood Banner (Dual-Theme Safe) */}
       {activeMood && (
-        <div 
-          className="p-3 rounded-2xl border flex items-center justify-between gap-3 animate-in fade-in slide-in-from-top-1"
-          style={{
-            backgroundColor: `${activeMood.accent}15`,
-            borderColor: `${activeMood.accent}40`,
-          }}
+        <div
+          className={`p-4 rounded-3xl border bg-gradient-to-r flex items-center justify-between gap-3 backdrop-blur-xl shadow-sm ${
+            isLight ? activeMood.tintLight : activeMood.tintDark
+          }`}
         >
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="p-1.5 rounded-xl bg-black/40">
-              {renderMoodIcon(activeMood.icon, activeMood.accent)}
+          <div className="flex items-center gap-3.5 min-w-0">
+            <div
+              className={`w-11 h-11 rounded-2xl flex items-center justify-center shrink-0 border ${
+                isLight ? 'bg-white/80 border-slate-900/[0.08]' : 'bg-white/[0.09] border-white/[0.12]'
+              }`}
+            >
+              {renderMoodIcon(activeMood.icon, isLight ? activeMood.accentLight : activeMood.accentDark)}
             </div>
             <div className="min-w-0">
-              <div className="flex items-center gap-2">
-                <h4 className="text-xs font-extrabold text-white truncate">{activeMood.name} Mood</h4>
-                <span className="text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-white/10 uppercase tracking-wider text-white/80">
-                  {activeMood.badge}
-                </span>
-              </div>
-              <p className="text-[11px] text-white/60 truncate">{activeMood.subtitle}</p>
+              <h3 className={`text-sm font-bold truncate ${glass.heading}`}>
+                {activeMood.name}
+              </h3>
+              <p className={`text-xs truncate mt-0.5 ${glass.muted}`}>
+                {activeMood.subtitle} · {filteredTracks.length} tracks
+              </p>
             </div>
           </div>
-          <button
-            onClick={handleClearSearch}
-            className="p-1.5 rounded-xl bg-black/40 hover:bg-black/60 text-white/70 hover:text-white transition-colors"
-            title="Clear mood filter"
-          >
-            <X className="w-4 h-4" />
-          </button>
+
+          <div className="flex items-center gap-2 shrink-0">
+            {filteredTracks.length > 0 && (
+              <button
+                onClick={() => playTrack(filteredTracks[0], filteredTracks)}
+                className={`px-4 min-h-[38px] rounded-xl text-xs font-bold flex items-center gap-1.5 transition-transform active:scale-95 shadow-sm ${
+                  glass.isGlass ? 'bg-blue-600 text-white' : 'text-black'
+                }`}
+                style={!glass.isGlass ? { backgroundColor: settings.accentColor } : undefined}
+              >
+                <Play className="w-3.5 h-3.5 fill-current" />
+                <span>Play</span>
+              </button>
+            )}
+            <button
+              onClick={handleClearSearch}
+              aria-label="Clear mood filter"
+              className={`min-w-[38px] min-h-[38px] flex items-center justify-center rounded-xl transition-colors ${glass.chip}`}
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
         </div>
       )}
 
-      {/* Results Header or Mood Grid */}
-      {query.trim() ? (
-        <div className="pt-2">
-          <div className="flex items-center justify-between text-xs text-white/50 mb-2">
-            <span>Results for "{query}"</span>
-            <span>{filteredTracks.length} tracks found</span>
+      {/* Results View vs Discovery Browse View */}
+      {hasActiveSearch ? (
+        <div className="space-y-5">
+          {/* Quiet Results Count Header */}
+          <div className={`flex items-center justify-between text-xs border-b pb-2.5 ${hairline} ${glass.muted}`}>
+            <span className="truncate pr-3">
+              {query.trim()
+                ? <>Matches for <span className={`font-semibold ${glass.heading}`}>"{query.trim()}"</span></>
+                : <>Filtered: <span className={`font-semibold capitalize ${glass.heading}`}>{quickFilter}</span></>}
+            </span>
+            <span className="tabular-nums font-medium shrink-0">
+              {filteredTracks.length} {filteredTracks.length === 1 ? 'track' : 'tracks'}
+            </span>
           </div>
 
           {filteredTracks.length === 0 ? (
-            <div className="text-center py-16 text-white/40">
-              <Music className="w-10 h-10 mx-auto mb-2 opacity-30" />
-              <p className="text-sm font-semibold">No music matches found</p>
-              <p className="text-xs text-white/30 mt-1">Try tapping another mood card or searching by artist name</p>
+            <div className={`text-center py-14 px-6 rounded-3xl space-y-3 ${glass.card}`}>
+              <div className={`w-12 h-12 rounded-2xl mx-auto flex items-center justify-center ${isLight ? 'bg-slate-900/[0.06]' : 'bg-white/[0.08]'}`}>
+                <SearchIcon className={`w-5 h-5 ${glass.subtle}`} />
+              </div>
+              <div className="space-y-1">
+                <p className={`text-sm font-bold ${glass.heading}`}>No matching songs</p>
+                <p className={`text-xs max-w-xs mx-auto ${glass.muted}`}>
+                  Try another artist name, clear the active filter, or pick a mood below.
+                </p>
+              </div>
+              <button
+                onClick={handleClearSearch}
+                className={`mt-1 px-5 py-2.5 rounded-xl text-xs font-bold transition-transform active:scale-95 ${glass.chip}`}
+              >
+                Back to Browse
+              </button>
             </div>
           ) : (
-            <div className="space-y-3">
-              {/* Top Match Highlight Card */}
+            <div className="space-y-4">
+              {/* Top Match Spotlight Card */}
               {topMatch && (
-                <div className="p-3.5 rounded-2xl bg-white/10 border border-white/15 relative overflow-hidden group shadow-lg">
-                  <div className="flex items-center justify-between mb-2">
-                    <span className="text-[10px] uppercase font-bold tracking-wider text-emerald-400 flex items-center gap-1">
-                      <Sparkles className="w-3 h-3" />
-                      Top Match
-                    </span>
-                    {(downloadedTrackIds.has(topMatch.id) || topMatch.isDownloaded) && (
-                      <span className="text-[9px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 flex items-center gap-1">
-                        <CheckCircle2 className="w-2.5 h-2.5" />
-                        Offline Ready
-                      </span>
-                    )}
-                  </div>
-                  <div className="flex items-center gap-3.5">
-                    <div 
-                      className="w-14 h-14 rounded-xl flex-shrink-0 shadow-md overflow-hidden relative flex items-center justify-center text-xs font-bold text-white"
-                      style={{ background: topMatch.coverArt }}
+                <div
+                  onClick={() => playTrack(topMatch, filteredTracks)}
+                  className={`p-4 rounded-3xl cursor-pointer transition-all group ${glass.card} ${glass.cardHover}`}
+                >
+                  <div className="flex items-center gap-4">
+                    <div
+                      className="w-[68px] h-[68px] sm:w-[76px] sm:h-[76px] rounded-2xl flex-shrink-0 shadow-md overflow-hidden relative flex items-center justify-center"
+                      style={{ background: isCoverArtImage(topMatch.coverArt) ? undefined : topMatch.coverArt }}
                     >
                       {isCoverArtImage(topMatch.coverArt) ? (
-                        <img 
-                          src={getResolvedCoverArt(topMatch.coverArt)} 
-                          alt={topMatch.title} 
-                          className="w-full h-full object-cover" 
-                          referrerPolicy="no-referrer" 
+                        <img
+                          src={getResolvedCoverArt(topMatch.coverArt)}
+                          alt={topMatch.title}
+                          decoding="async"
+                          className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
+                          referrerPolicy="no-referrer"
                           onError={(e) => {
                             const img = e.currentTarget as HTMLImageElement;
                             img.onerror = null;
@@ -370,59 +508,87 @@ export const SearchTab: React.FC = () => {
                           }}
                         />
                       ) : (
-                        <Music className="w-5 h-5 text-white/60" />
+                        <Music className="w-6 h-6 text-white/75" />
                       )}
                     </div>
+
                     <div className="min-w-0 flex-1">
-                      <h4 className="text-sm font-bold text-white truncate">{topMatch.title}</h4>
-                      <p className="text-xs text-white/50 truncate mt-0.5">{topMatch.artist} • {topMatch.album}</p>
+                      <p className={`text-[11px] font-semibold ${activeAccentText}`}>Top match</p>
+                      <h3 className={`text-base font-extrabold truncate mt-0.5 ${glass.heading}`}>
+                        {topMatch.title}
+                      </h3>
+                      <p className={`text-xs truncate mt-1 ${glass.muted}`}>
+                        {topMatch.artist}
+                        <span aria-hidden="true"> · </span>
+                        {topMatch.album || 'Single'}
+                        <span aria-hidden="true"> · </span>
+                        <span className="uppercase tabular-nums">{topMatch.format}</span>
+                        {(downloadedTrackIds.has(topMatch.id) || topMatch.isDownloaded) && (
+                          <>
+                            <span aria-hidden="true"> · </span>
+                            <span className={isLight ? 'text-emerald-700 font-medium' : 'text-emerald-400 font-medium'}>Offline</span>
+                          </>
+                        )}
+                      </p>
                     </div>
+
                     <button
-                      onClick={() => playTrack(topMatch, filteredTracks)}
-                      className="p-3 rounded-xl bg-emerald-500 text-black shadow-lg hover:scale-105 active:scale-95 transition-all"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        playTrack(topMatch, filteredTracks);
+                      }}
+                      aria-label={`Play ${topMatch.title}`}
+                      className={`w-12 h-12 rounded-2xl flex items-center justify-center shrink-0 shadow-md transition-transform group-hover:scale-105 active:scale-95 ${
+                        glass.isGlass ? 'bg-blue-600 text-white' : 'text-black'
+                      }`}
+                      style={!glass.isGlass ? { backgroundColor: settings.accentColor } : undefined}
                     >
                       {currentTrack?.id === topMatch.id && isPlaying ? (
-                        <div className="w-4 h-4 rounded-sm bg-black" />
+                        <Pause className="w-5 h-5 fill-current" />
                       ) : (
-                        <Play className="w-4 h-4 fill-current ml-0.5" />
+                        <Play className="w-5 h-5 fill-current ml-0.5" />
                       )}
                     </button>
                   </div>
                 </div>
               )}
 
-              {/* Tracks List (Deduplicated: excludes topMatch if already shown above) */}
-              {((topMatch ? filteredTracks.slice(1) : filteredTracks).length > 0) && (
-                <div className="space-y-1.5 pt-1">
-                  {topMatch && (
-                    <div className="text-[11px] uppercase tracking-wider font-semibold text-white/40 px-1">
-                      More Songs ({filteredTracks.length - 1})
-                    </div>
-                  )}
-                  {(topMatch ? filteredTracks.slice(1) : filteredTracks).map((track) => {
-                    const isCurrent = currentTrack?.id === track.id;
-                    const isOffline = downloadedTrackIds.has(track.id) || track.isDownloaded;
+              {/* Unified Frosted Tracklist Container */}
+              {visibleRemaining.length > 0 && (
+                <div className={`rounded-3xl overflow-hidden ${glass.card}`}>
+                  <div className={`px-4 py-3 border-b flex items-center justify-between text-xs ${hairline} ${glass.muted}`}>
+                    <span className="font-semibold">More results</span>
+                    <span className="tabular-nums">{remainingTracks.length}</span>
+                  </div>
+                  <div className={`divide-y ${isLight ? 'divide-slate-900/[0.06]' : 'divide-white/[0.07]'}`}>
+                    {visibleRemaining.map((track, idx) => {
+                      const isCurrent = currentTrack?.id === track.id;
+                      const isOffline = downloadedTrackIds.has(track.id) || Boolean(track.isDownloaded);
+                      return (
+                        <div
+                          key={track.id}
+                          onClick={() => playTrack(track, filteredTracks)}
+                          className={`flex items-center gap-3 px-3.5 sm:px-4 py-2.5 min-h-[64px] cursor-pointer transition-colors ${
+                            isCurrent
+                              ? isLight ? 'bg-blue-500/[0.08]' : 'bg-blue-500/[0.12]'
+                              : rowHover
+                          }`}
+                        >
+                          <span className={`hidden sm:flex w-6 text-[11px] font-mono tabular-nums justify-center shrink-0 ${isCurrent ? activeAccentText : glass.subtle}`}>
+                            {isCurrent && isPlaying ? <AudioLines className="w-3.5 h-3.5" /> : idx + 2}
+                          </span>
 
-                    return (
-                      <div
-                        key={track.id}
-                        onClick={() => playTrack(track, filteredTracks)}
-                        className={`group flex items-center justify-between p-2.5 sm:p-3 rounded-2xl cursor-pointer transition-all duration-200 border ${
-                          isCurrent
-                            ? 'bg-white/15 border-white/30 shadow-md'
-                            : 'bg-white/5 hover:bg-white/10 border-transparent hover:border-white/10'
-                        }`}
-                      >
-                        <div className="flex items-center gap-3 min-w-0 flex-1 pr-2">
-                          <div 
-                            className="w-11 h-11 rounded-xl flex-shrink-0 shadow-sm overflow-hidden relative flex items-center justify-center text-[10px] font-bold text-white"
-                            style={{ background: track.coverArt }}
+                          <div
+                            className="w-11 h-11 rounded-xl flex-shrink-0 overflow-hidden relative flex items-center justify-center shadow-sm"
+                            style={{ background: isCoverArtImage(track.coverArt) ? undefined : track.coverArt }}
                           >
                             {isCoverArtImage(track.coverArt) ? (
-                              <img 
-                                src={getResolvedCoverArt(track.coverArt)} 
-                                alt={track.title} 
-                                className="w-full h-full object-cover" 
+                              <img
+                                src={getResolvedCoverArt(track.coverArt)}
+                                alt={track.title}
+                                loading="lazy"
+                                decoding="async"
+                                className="w-full h-full object-cover"
                                 referrerPolicy="no-referrer"
                                 onError={(e) => {
                                   const img = e.currentTarget as HTMLImageElement;
@@ -430,209 +596,246 @@ export const SearchTab: React.FC = () => {
                                   img.src = DEFAULT_FALLBACK_ART;
                                 }}
                               />
-                            ) : null}
+                            ) : (
+                              <Music className="w-4 h-4 text-white/70" />
+                            )}
                             {isCurrent && isPlaying && (
-                              <div className="absolute inset-0 bg-black/40 backdrop-blur-[1px] flex items-center justify-center">
-                                <div className="w-2.5 h-2.5 rounded-full animate-ping" style={{ backgroundColor: settings.accentColor }} />
+                              <div className="sm:hidden absolute inset-0 bg-black/45 flex items-center justify-center">
+                                <AudioLines className="w-4 h-4 text-white" />
                               </div>
                             )}
                           </div>
+
                           <div className="min-w-0 flex-1">
-                            <h4 
-                              className={`text-xs font-bold truncate ${isCurrent ? 'text-white' : 'text-white/90'}`}
-                              style={{ color: isCurrent ? settings.accentColor : undefined }}
-                            >
+                            <h4 className={`text-[13px] font-bold truncate ${isCurrent ? activeAccentText : glass.heading}`}>
                               {track.title}
                             </h4>
-                            <div className="text-[11px] text-white/50 flex items-center gap-1.5 mt-0.5 min-w-0">
-                              <span className="truncate max-w-[150px] sm:max-w-[220px]">{track.artist}</span>
-                              <span className="shrink-0">•</span>
-                              <span className="shrink-0 uppercase text-[9px] px-1.5 py-0.2 rounded bg-white/10 text-white/70 font-mono font-medium">{track.format}</span>
+                            <p className={`text-[11px] truncate mt-0.5 ${glass.muted}`}>
+                              {track.artist}
+                              <span aria-hidden="true"> · </span>
+                              <span className="uppercase">{track.format}</span>
                               {isOffline && (
-                                <span className="shrink-0 text-[9px] font-bold px-1.5 py-0.2 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 flex items-center gap-0.5">
-                                  <CheckCircle2 className="w-2.5 h-2.5" />
-                                  <span>Offline</span>
-                                </span>
+                                <>
+                                  <span aria-hidden="true"> · </span>
+                                  <span className={isLight ? 'text-emerald-700 font-medium' : 'text-emerald-400 font-medium'}>
+                                    <CheckCircle2 className="w-2.5 h-2.5 inline mr-0.5 -mt-0.5" />Offline
+                                  </span>
+                                </>
                               )}
-                            </div>
+                            </p>
+                          </div>
+
+                          <div className="flex items-center gap-1 shrink-0">
+                            <span className={`text-[11px] font-mono tabular-nums pr-1 ${glass.subtle}`}>
+                              {formatTime(track.duration)}
+                            </span>
+                            <LiquidHeart
+                              liked={Boolean(track.isFavorite)}
+                              onToggle={(e) => {
+                                e.stopPropagation();
+                                toggleFavorite(track.id);
+                              }}
+                              sizeClass="w-4 h-4"
+                              className={`min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl ${rowHover}`}
+                              inactiveClass={`${glass.subtle} hover:text-rose-500`}
+                            />
                           </div>
                         </div>
+                      );
+                    })}
+                  </div>
 
-                        <div className="flex items-center gap-2">
-                          <span className="text-[11px] font-mono text-white/40">{formatTime(track.duration)}</span>
-
-                          <button
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              toggleFavorite(track.id);
-                            }}
-                            className={`p-1.5 rounded-full hover:bg-white/10 ${
-                              track.isFavorite ? 'text-rose-500' : 'text-white/40 hover:text-white'
-                            }`}
-                            title="Toggle Favorite"
-                          >
-                            <Heart className={`w-4 h-4 ${track.isFavorite ? 'fill-current' : ''}`} />
-                          </button>
-                        </div>
-                      </div>
-                    );
-                  })}
+                  {remainingTracks.length > visibleCount && (
+                    <div className={`p-3 border-t flex justify-center ${hairline}`}>
+                      <button
+                        onClick={() => setVisibleCount((prev) => prev + 60)}
+                        className={`px-5 py-2.5 rounded-xl text-xs font-bold transition-transform active:scale-95 ${glass.chip}`}
+                      >
+                        Show more ({remainingTracks.length - visibleCount} remaining)
+                      </button>
+                    </div>
+                  )}
                 </div>
               )}
             </div>
           )}
         </div>
       ) : (
-        <div className="space-y-6 pt-2">
-          {/* Rectangular Moods Grid (Requested: Romantic, Sad, Rainy, Sunny Day, Party, etc.) */}
-          <div className="space-y-3">
-            <div className="flex items-center justify-between">
-              <div>
-                <h3 className="text-sm font-extrabold text-white tracking-wide uppercase flex items-center gap-2 font-sans">
-                  <span>Browse By Mood</span>
-                  <span className="text-[10px] px-2 py-0.5 rounded-full bg-white/10 text-white/70 font-mono font-semibold">
-                    Rectangular Mood Cards
-                  </span>
-                </h3>
-                <p className="text-xs text-white/40 mt-0.5">Select a vibe to immediately immerse in matching sonic tones</p>
-              </div>
+        <div className="space-y-7 pt-1">
+          {/* Section 1: Browse by Mood (Dual-Theme Frosted Editorial Grid) */}
+          <section className="space-y-3">
+            <div className="flex items-baseline justify-between">
+              <h3 className={`text-base font-extrabold tracking-tight ${glass.heading}`}>
+                Browse by mood
+              </h3>
+              <span className={`text-xs ${glass.subtle}`}>9 curated vibes</span>
             </div>
 
-            {/* Rectangular Mood Cards Grid */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 sm:gap-3">
+            <div className="grid grid-cols-2 lg:grid-cols-3 gap-2.5 sm:gap-3">
               {MOOD_CATEGORIES.map((mood) => {
-                const isSelected = activeMood?.id === mood.id;
+                const count = moodCounts[mood.id] || 0;
+                const accent = isLight ? mood.accentLight : mood.accentDark;
                 return (
                   <button
                     key={mood.id}
                     id={`mood-card-${mood.id}`}
                     onClick={() => handleSelectMood(mood)}
-                    className={`relative w-full h-20 sm:h-24 p-3.5 sm:p-4 rounded-2xl bg-gradient-to-r ${mood.gradient} border text-left transition-all duration-300 overflow-hidden flex items-center justify-between group active:scale-[0.98] shadow-lg ${
-                      isSelected
-                        ? 'border-white ring-2 ring-white/30 scale-[1.01]'
-                        : 'border-white/10 hover:border-white/25 hover:shadow-xl'
+                    className={`relative p-3.5 sm:p-4 rounded-2xl border bg-gradient-to-br text-left transition-all duration-200 backdrop-blur-xl hover:-translate-y-0.5 active:scale-[0.98] flex flex-col justify-between min-h-[104px] sm:min-h-[116px] shadow-sm group ${
+                      isLight ? mood.tintLight : mood.tintDark
                     }`}
                   >
-                    {/* Background Subtle Ambient Glow */}
-                    <div 
-                      className="absolute right-0 top-0 bottom-0 w-32 opacity-20 group-hover:opacity-35 transition-opacity pointer-events-none rounded-r-2xl"
-                      style={{
-                        background: `radial-gradient(circle at right center, ${mood.accent}, transparent 70%)`
-                      }}
-                    />
-
-                    {/* Left Details */}
-                    <div className="relative z-10 min-w-0 pr-3">
-                      <div className="flex items-center gap-2 mb-1">
-                        <span 
-                          className="text-[9px] font-black uppercase tracking-wider px-2 py-0.5 rounded-md bg-black/40 border"
-                          style={{
-                            color: mood.accent,
-                            borderColor: `${mood.accent}30`
-                          }}
-                        >
-                          {mood.badge}
-                        </span>
+                    <div className="flex items-start justify-between gap-2 w-full">
+                      <div
+                        className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 border transition-transform duration-200 group-hover:scale-105 ${
+                          isLight ? 'bg-white/75 border-slate-900/[0.06]' : 'bg-white/[0.08] border-white/[0.10]'
+                        }`}
+                      >
+                        {renderMoodIcon(mood.icon, accent)}
                       </div>
-                      <h4 className="text-sm sm:text-base font-black text-white tracking-tight leading-snug group-hover:translate-x-0.5 transition-transform">
-                        {mood.name}
-                      </h4>
-                      <p className="text-[11px] text-white/60 truncate mt-0.5 font-medium">
-                        {mood.subtitle}
-                      </p>
+                      <ArrowUpRight className={`w-4 h-4 opacity-40 group-hover:opacity-90 transition-opacity ${glass.muted}`} />
                     </div>
 
-                    {/* Right Rectangular Action & Icon */}
-                    <div className="relative z-10 flex-shrink-0 flex items-center gap-2">
-                      <div 
-                        className="w-10 h-10 sm:w-11 sm:h-11 rounded-xl bg-black/40 border border-white/10 flex items-center justify-center shadow-md group-hover:scale-110 transition-transform"
-                        style={{ borderColor: `${mood.accent}30` }}
-                      >
-                        {renderMoodIcon(mood.icon, mood.accent)}
-                      </div>
+                    <div className="pt-3 min-w-0">
+                      <h4 className={`text-sm font-bold tracking-tight truncate ${glass.heading}`}>
+                        {mood.name}
+                      </h4>
+                      <p className={`text-[11px] truncate mt-0.5 tabular-nums ${glass.muted}`}>
+                        {count > 0 ? `${count} tracks` : mood.subtitle}
+                      </p>
                     </div>
                   </button>
                 );
               })}
             </div>
-          </div>
+          </section>
 
-          {/* Square Row: Never Heard Before / Discover Unheard Tracks */}
-          {settings.searchShowUnheardShelf !== false && (
-            <div className="space-y-3 pt-2">
-              <div className="flex items-center justify-between">
-                <div>
-                  <h3 className="text-sm font-bold text-white flex items-center gap-1.5">
-                    <span>Never Heard Before</span>
-                    <span className="text-[10px] px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 font-mono font-semibold">
-                      New Discoveries
-                    </span>
-                  </h3>
-                  <p className="text-xs text-white/40">Gems waiting in your library that you haven't played yet</p>
-                </div>
+          {/* Section 2: Top Artists Quick Access */}
+          {topArtists.length > 0 && (
+            <section className="space-y-3">
+              <div className="flex items-baseline justify-between">
+                <h3 className={`text-base font-extrabold tracking-tight ${glass.heading}`}>
+                  Popular artists
+                </h3>
+                <span className={`text-xs ${glass.subtle}`}>Tap to filter</span>
               </div>
 
-              {/* Square Box Row */}
-              <div className="flex items-start gap-3.5 overflow-x-auto no-scrollbar pb-2 pt-1 -mx-4 sm:-mx-5 px-4 sm:px-5">
-                {[...tracks]
-                  .sort((a, b) => (a.playCount || 0) - (b.playCount || 0))
-                  .slice(0, 10)
-                  .map((track) => {
+              <div className="flex items-start gap-3 overflow-x-auto no-scrollbar pb-1 -mx-4 sm:-mx-6 px-4 sm:px-6">
+                {topArtists.map((artist) => (
+                  <button
+                    key={artist.name}
+                    onClick={() => {
+                      if (onOpenArtistProfile) {
+                        onOpenArtistProfile(artist.name);
+                      } else {
+                        setActiveMood(null);
+                        setQuery(artist.name);
+                      }
+                    }}
+                    className="flex-shrink-0 w-[84px] sm:w-[92px] text-center group active:scale-95 transition-transform"
+                  >
+                    <div
+                      className={`w-[72px] h-[72px] sm:w-[80px] sm:h-[80px] mx-auto rounded-full overflow-hidden border shadow-md flex items-center justify-center ${
+                        isLight ? 'border-white/90 bg-slate-200/70' : 'border-white/15 bg-white/[0.08]'
+                      }`}
+                    >
+                      {isCoverArtImage(artist.coverArt) ? (
+                        <img
+                          src={getResolvedCoverArt(artist.coverArt)}
+                          alt={artist.name}
+                          loading="lazy"
+                          decoding="async"
+                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                          referrerPolicy="no-referrer"
+                          onError={(e) => {
+                            const img = e.currentTarget as HTMLImageElement;
+                            img.onerror = null;
+                            img.src = DEFAULT_FALLBACK_ART;
+                          }}
+                        />
+                      ) : (
+                        <span className={`text-lg font-extrabold ${glass.heading}`}>
+                          {artist.name.slice(0, 1).toUpperCase()}
+                        </span>
+                      )}
+                    </div>
+                    <p className={`text-xs font-semibold truncate mt-2 ${glass.heading}`}>
+                      {artist.name}
+                    </p>
+                    <p className={`text-[10px] tabular-nums ${glass.subtle}`}>
+                      {artist.count} {artist.count === 1 ? 'song' : 'songs'}
+                    </p>
+                  </button>
+                ))}
+              </div>
+            </section>
+          )}
+
+          {/* Section 3: Rediscover (Unheard Songs Shelf) */}
+          {settings.searchShowUnheardShelf !== false && unheardTracks.length > 0 && (
+            <section className="space-y-3">
+              <div className="flex items-baseline justify-between">
+                <h3 className={`text-base font-extrabold tracking-tight ${glass.heading}`}>
+                  Rediscover
+                </h3>
+                <span className={`text-xs ${glass.subtle}`}>Unheard picks</span>
+              </div>
+
+              <div className={`rounded-3xl overflow-hidden ${glass.card}`}>
+                <div className={`divide-y ${isLight ? 'divide-slate-900/[0.06]' : 'divide-white/[0.07]'}`}>
+                  {unheardTracks.slice(0, 6).map((track) => {
                     const isCurrent = currentTrack?.id === track.id;
                     return (
                       <div
                         key={track.id}
                         onClick={() => playTrack(track, tracks)}
-                        className="group flex-shrink-0 w-32 cursor-pointer select-none"
+                        className={`flex items-center gap-3 px-4 py-2.5 min-h-[62px] cursor-pointer transition-colors group ${rowHover}`}
                       >
-                        {/* Square Album Cover Box */}
-                        <div className="w-32 h-32 rounded-2xl overflow-hidden bg-neutral-900 border border-white/10 relative shadow-lg group-hover:border-white/30 transition-all">
-                          {track.coverArt ? (
+                        <div
+                          className="w-11 h-11 rounded-xl flex-shrink-0 overflow-hidden shadow-sm flex items-center justify-center"
+                          style={{ background: isCoverArtImage(track.coverArt) ? undefined : track.coverArt }}
+                        >
+                          {isCoverArtImage(track.coverArt) ? (
                             <img
                               src={getResolvedCoverArt(track.coverArt)}
                               alt={track.title}
-                              className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                              loading="lazy"
+                              decoding="async"
+                              className="w-full h-full object-cover"
                               referrerPolicy="no-referrer"
+                              onError={(e) => {
+                                const img = e.currentTarget as HTMLImageElement;
+                                img.onerror = null;
+                                img.src = DEFAULT_FALLBACK_ART;
+                              }}
                             />
                           ) : (
-                            <div className="w-full h-full flex flex-col items-center justify-center bg-gradient-to-br from-indigo-900 via-purple-900 to-black text-white p-3 text-center">
-                              <Music className="w-8 h-8 opacity-40 mb-1" />
-                              <span className="text-[10px] font-bold text-white/80 line-clamp-2">{track.title}</span>
-                            </div>
+                            <Music className="w-4 h-4 text-white/70" />
                           )}
-
-                          {/* Unheard Badge */}
-                          <div className="absolute top-2 left-2 px-1.5 py-0.5 rounded-md bg-black/60 backdrop-blur-md text-[9px] font-semibold text-amber-300 border border-amber-400/20">
-                            Unheard
-                          </div>
-
-                          {/* Quick Play Circle Button */}
-                          <div className="absolute bottom-2 right-2 w-8 h-8 rounded-full bg-emerald-500 text-black flex items-center justify-center shadow-lg transform translate-y-2 opacity-90 group-hover:translate-y-0 group-hover:opacity-100 group-hover:scale-110 transition-all">
-                            {isCurrent && isPlaying ? (
-                              <div className="w-2.5 h-2.5 rounded-sm bg-black" />
-                            ) : (
-                              <Play className="w-4 h-4 fill-current ml-0.5" />
-                            )}
-                          </div>
                         </div>
 
-                        {/* Song Name & Artist Info below square */}
-                        <div className="mt-2">
-                          <h4 
-                            className={`text-xs font-bold truncate ${isCurrent ? 'text-emerald-400' : 'text-white'}`}
-                            title={track.title}
-                          >
+                        <div className="min-w-0 flex-1">
+                          <h4 className={`text-[13px] font-bold truncate ${isCurrent ? activeAccentText : glass.heading}`}>
                             {track.title}
                           </h4>
-                          <p className="text-[10px] text-white/50 truncate" title={track.artist}>
+                          <p className={`text-[11px] truncate mt-0.5 ${glass.muted}`}>
                             {track.artist}
+                            <span aria-hidden="true"> · </span>
+                            {track.album || 'Single'}
                           </p>
+                        </div>
+
+                        <div className="flex items-center gap-2 shrink-0">
+                          <span className={`text-[11px] font-mono tabular-nums ${glass.subtle}`}>
+                            {formatTime(track.duration)}
+                          </span>
+                          <ChevronRight className={`w-4 h-4 opacity-40 group-hover:opacity-90 transition-opacity ${glass.muted}`} />
                         </div>
                       </div>
                     );
                   })}
+                </div>
               </div>
-            </div>
+            </section>
           )}
         </div>
       )}

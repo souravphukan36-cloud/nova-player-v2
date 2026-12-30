@@ -11,7 +11,7 @@ import {
   OperationType,
   handleFirestoreError,
 } from '../lib/firebase';
-import { getApiBaseUrl } from './apiConfig';
+import { getApiBaseUrl, setStreamAuthToken } from './apiConfig';
 
 export interface ActiveSessionUser {
   id: string;
@@ -32,6 +32,7 @@ export function getInMemorySessionToken(): string | null {
 
 export function setInMemorySessionToken(token: string | null) {
   inMemorySessionToken = token;
+  setStreamAuthToken(token);
 }
 
 export function getAuthHeaders(extra?: Record<string, string>): Record<string, string> {
@@ -72,6 +73,7 @@ export function getDeviceLabel(): string {
 
 export function emitAuthExpired(reason?: string) {
   inMemorySessionToken = null;
+  setStreamAuthToken(null);
   if (typeof window !== 'undefined') {
     window.dispatchEvent(
       new CustomEvent('nova-auth-expired', {
@@ -188,6 +190,7 @@ export async function checkCurrentSession(): Promise<ActiveSessionUser | null> {
     });
     if (!res.ok) {
       inMemorySessionToken = null;
+      setStreamAuthToken(null);
       return null;
     }
     const data = await res.json().catch(() => null);
@@ -203,6 +206,7 @@ export async function checkCurrentSession(): Promise<ActiveSessionUser | null> {
 export async function logoutSession(): Promise<void> {
   const apiBase = getApiBaseUrl();
   inMemorySessionToken = null;
+  setStreamAuthToken(null);
   try {
     await fetch(`${apiBase}/api/auth/logout`, {
       method: 'POST',

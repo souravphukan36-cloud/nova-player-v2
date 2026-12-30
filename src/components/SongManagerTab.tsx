@@ -61,7 +61,7 @@ export const SongManagerTab: React.FC = () => {
     settings 
   } = usePlayer();
 
-  const isLight = settings.theme === 'light' || settings.theme === 'light-silver' || settings.theme === 'warm-light';
+  const isLight = settings.theme === 'light' || settings.theme === 'light-silver' || settings.theme === 'warm-light' || settings.theme === 'warm-light-glass';
 
   // Mode: upload vs edit
   const [activeMode, setActiveMode] = useState<'upload' | 'edit'>('upload');

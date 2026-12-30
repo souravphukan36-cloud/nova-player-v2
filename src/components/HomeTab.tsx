@@ -24,6 +24,8 @@ import { Track } from '../types';
 import { isCoverArtImage, DEFAULT_FALLBACK_ART, getResolvedCoverArt } from '../utils/dynamicColor';
 import { DailyLivePoster } from './DailyLivePoster';
 import { audioEngine } from '../services/audioEngine';
+import { getGlassTokens, isLightTheme } from '../utils/glassTheme';
+import { VelocityTiltCard } from './MotionPrimitives';
 
 interface HomeTabProps {
   onNavigateToLibrary: (subTab?: string) => void;
@@ -87,7 +89,8 @@ export const HomeTab: React.FC<HomeTabProps> = ({ onNavigateToLibrary }) => {
   const shelves = settings.homeShelves;
   const isPortrait = shelves.cardStyle === 'portrait';
   const isCompact = shelves.cardStyle === 'compact';
-  const isLight = settings.theme === 'light' || settings.theme === 'light-silver' || settings.theme === 'warm-light';
+  const isLight = isLightTheme(settings.theme);
+  const glass = getGlassTokens(settings.theme);
 
   // Recently played tracks (first 6)
   const recentlyPlayed = useMemo(() => [...tracks].sort((a, b) => (b.lastPlayed || 0) - (a.lastPlayed || 0)).slice(0, 6), [tracks]);
@@ -133,16 +136,12 @@ export const HomeTab: React.FC<HomeTabProps> = ({ onNavigateToLibrary }) => {
   return (
     <div className="space-y-6 pb-52 px-1 sm:px-2 select-none animate-in fade-in duration-300">
 
-      {/* Top Quick Navigation Pills Row matching Screenshot 1 */}
+      {/* Top Quick Navigation Pills Row */}
       <div className="flex items-center gap-2 overflow-x-auto no-scrollbar py-1">
         {/* Liked (N) */}
         <button
           onClick={() => onNavigateToLibrary('favorites')}
-          className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-bold border transition-all active:scale-95 shrink-0 ${
-            isLight
-              ? 'bg-neutral-100 hover:bg-neutral-200/80 text-neutral-900 border-black/10'
-              : 'bg-[#1a1e28] hover:bg-[#222838] text-white border-white/5'
-          }`}
+          className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-bold transition-all active:scale-95 shrink-0 ${glass.chip}`}
         >
           <Heart className="w-3.5 h-3.5 text-rose-500 fill-current" />
           <span>Liked ({tracks.filter(t => t.isFavorite).length})</span>
@@ -151,11 +150,7 @@ export const HomeTab: React.FC<HomeTabProps> = ({ onNavigateToLibrary }) => {
         {/* Artists */}
         <button
           onClick={() => onNavigateToLibrary('artists')}
-          className={`px-3.5 py-1.5 rounded-full text-xs font-bold border transition-all active:scale-95 shrink-0 ${
-            isLight
-              ? 'bg-neutral-100 hover:bg-neutral-200/80 text-neutral-800 hover:text-neutral-950 border-black/10'
-              : 'bg-[#1a1e28] hover:bg-[#222838] text-white/80 hover:text-white border-white/5'
-          }`}
+          className={`px-3.5 py-1.5 rounded-full text-xs font-bold transition-all active:scale-95 shrink-0 ${glass.chip}`}
         >
           Artists
         </button>
@@ -163,11 +158,7 @@ export const HomeTab: React.FC<HomeTabProps> = ({ onNavigateToLibrary }) => {
         {/* Albums */}
         <button
           onClick={() => onNavigateToLibrary('albums')}
-          className={`px-3.5 py-1.5 rounded-full text-xs font-bold border transition-all active:scale-95 shrink-0 ${
-            isLight
-              ? 'bg-neutral-100 hover:bg-neutral-200/80 text-neutral-800 hover:text-neutral-950 border-black/10'
-              : 'bg-[#1a1e28] hover:bg-[#222838] text-white/80 hover:text-white border-white/5'
-          }`}
+          className={`px-3.5 py-1.5 rounded-full text-xs font-bold transition-all active:scale-95 shrink-0 ${glass.chip}`}
         >
           Albums
         </button>
@@ -176,13 +167,17 @@ export const HomeTab: React.FC<HomeTabProps> = ({ onNavigateToLibrary }) => {
         <button
           onClick={() => setIEMModalOpen(true)}
           className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-bold border transition-all active:scale-95 shrink-0 ${
-            isLight
-              ? 'bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border-emerald-500/30'
-              : 'bg-[#0c1f19] hover:bg-[#102b23] text-emerald-400 border-emerald-500/30'
+            glass.isGlass
+              ? isLight
+                ? 'bg-white/62 hover:bg-white/85 text-emerald-800 border-emerald-700/20 backdrop-blur-lg shadow-sm'
+                : 'bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border-emerald-400/30 backdrop-blur-lg'
+              : isLight
+                ? 'bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border-emerald-500/30'
+                : 'bg-[#0c1f19] hover:bg-[#102b23] text-emerald-400 border-emerald-500/30'
           }`}
           title="In-Ear Monitor Target Tuning"
         >
-          <Headphones className={`w-3.5 h-3.5 ${isLight ? 'text-emerald-600' : 'text-emerald-400'}`} />
+          <Headphones className={`w-3.5 h-3.5 ${isLight ? 'text-emerald-700' : 'text-emerald-400'}`} />
           <span>IEM</span>
         </button>
 
@@ -190,11 +185,7 @@ export const HomeTab: React.FC<HomeTabProps> = ({ onNavigateToLibrary }) => {
         <button
           id="btn-customize-feed"
           onClick={() => setCustomizerOpen(true)}
-          className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-bold border transition-all active:scale-95 shrink-0 ${
-            isLight
-              ? 'bg-neutral-100 hover:bg-neutral-200/80 text-neutral-900 border-black/10'
-              : 'bg-[#1a1e28] hover:bg-[#222838] text-white/90 border-white/5'
-          }`}
+          className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-bold transition-all active:scale-95 shrink-0 ${glass.chip}`}
           title="Customize Home Feed"
         >
           <Sliders className="w-3.5 h-3.5 text-rose-500" />
@@ -227,10 +218,11 @@ export const HomeTab: React.FC<HomeTabProps> = ({ onNavigateToLibrary }) => {
             {recentlyPlayed.map((track) => {
               const isCurrent = currentTrack?.id === track.id;
               return (
-                <div
+                <VelocityTiltCard
                   key={`recent-${track.id}`}
+                  maxTilt={6}
                   onClick={() => playTrack(track, tracks)}
-                  className={`flex-shrink-0 group cursor-pointer transition-all duration-300 ${
+                  className={`flex-shrink-0 group cursor-pointer ${
                     isPortrait ? 'w-44 sm:w-48' : isCompact ? 'w-36' : 'w-40 sm:w-44'
                   }`}
                 >
@@ -292,7 +284,7 @@ export const HomeTab: React.FC<HomeTabProps> = ({ onNavigateToLibrary }) => {
                       </p>
                     </div>
                   </div>
-                </div>
+                </VelocityTiltCard>
               );
             })}
           </div>
@@ -320,8 +312,9 @@ export const HomeTab: React.FC<HomeTabProps> = ({ onNavigateToLibrary }) => {
             {quickPicks.map((track) => {
               const isCurrent = currentTrack?.id === track.id;
               return (
-                <div
+                <VelocityTiltCard
                   key={`quick-${track.id}`}
+                  maxTilt={5.5}
                   onClick={() => playTrack(track, tracks)}
                   className="w-36 sm:w-40 flex-shrink-0 group cursor-pointer"
                 >
@@ -362,7 +355,7 @@ export const HomeTab: React.FC<HomeTabProps> = ({ onNavigateToLibrary }) => {
                       {track.artist}
                     </p>
                   </div>
-                </div>
+                </VelocityTiltCard>
               );
             })}
           </div>
